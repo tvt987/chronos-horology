@@ -490,7 +490,7 @@ export function TourbillonStage3D({
     });
 
     const guideRingMat = new THREE.MeshBasicMaterial({
-      color: 0xd4a373,
+      color: 0xd8b263,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
@@ -1391,11 +1391,11 @@ export function TourbillonStage3D({
         lumeMat.emissiveIntensity = 0.14;
         lumeMat.color.set(0xf3f8fc);
         rubyJewelMat.emissiveIntensity = 0.45;
-        ambientLight.intensity = currentTheme === 'light' ? 0.62 : 0.44;
-        keyLight.intensity = currentTheme === 'light' ? 2.45 : 2.25;
-        fillLight.intensity = 1.2;
-        rimLight.intensity = 1.5;
-        tourbillonSpot.intensity = 1.35;
+        ambientLight.intensity = currentTheme === 'light' ? 0.54 : 0.46;
+        keyLight.intensity = currentTheme === 'light' ? 2.4 : 2.25;
+        fillLight.intensity = 1.25;
+        rimLight.intensity = 1.55;
+        tourbillonSpot.intensity = 1.4;
         lumeGlowLight.intensity = 0;
         renderer.toneMappingExposure = currentTheme === 'light' ? 1.24 : 1.18;
       }

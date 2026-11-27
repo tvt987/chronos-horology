@@ -1,54 +1,80 @@
 @import "tailwindcss";
 
+/* Default Theme: Geneva Haute Horlogerie — Ivory Linen, Racing Emerald & 18K Champagne Gold */
 :root,
-[data-theme="dark"] {
-  --bg: #08090c;
-  --bg-subtle: #0e1016;
-  --surface: #12151e;
-  --surface-elevated: #181c28;
-  --surface-hover: #202536;
-  --border: #252b3b;
-  --border-strong: #374058;
-  --ink: #f5f2eb;
-  --ink-secondary: #c9c3b6;
-  --muted: #8b92a3;
-  --gold: #d4a373;
-  --gold-bright: #e8be8f;
-  --gold-soft: rgba(212, 163, 115, 0.14);
-  --ruby: #e11d48;
-  --ruby-soft: rgba(225, 29, 72, 0.14);
-  --lume: #22d3ee;
-  --lume-soft: rgba(34, 211, 238, 0.14);
-  --emerald: #10b981;
-  --stage-top: #161925;
-  --stage-bottom: #06070a;
-  --grid-line: rgba(212, 163, 115, 0.06);
-  color-scheme: dark;
+[data-theme="light"] {
+  --bg: #f7f3eb;
+  --bg-subtle: #efe9dc;
+  --surface: #fffdf9;
+  --surface-elevated: #faf6ee;
+  --surface-hover: #f3ece0;
+  --border: #dfd5c3;
+  --border-strong: #c5b59b;
+  --ink: #171513;
+  --ink-secondary: #413a32;
+  --muted: #6f6559;
+  --emerald-deep: #0d2b20;
+  --emerald-mid: #143d2e;
+  --emerald-hover: #194c39;
+  --emerald-ink: #f7f3eb;
+  --gold: #b58931;
+  --gold-text: #8c661b;
+  --gold-bright: #d8b263;
+  --gold-soft: rgba(181, 137, 49, 0.11);
+  --ruby: #a61b38;
+  --ruby-soft: rgba(166, 27, 56, 0.09);
+  --lume: #0e7490;
+  --lume-soft: rgba(14, 116, 144, 0.11);
+  --pass-bg: #0d2b20;
+  --pass-border: #b58931;
+  --pass-ink: #ebd39c;
+  --pass-inline: #0f5c3f;
+  --chart-torque: #b58931;
+  --chart-amp: #0d5e42;
+  --chart-cursor: #a61b38;
+  --stage-top: #184735;
+  --stage-mid: #0d2b20;
+  --stage-bottom: #061610;
+  --grid-line: rgba(181, 137, 49, 0.065);
+  color-scheme: light;
 }
 
-[data-theme="light"] {
-  --bg: #f6f3ec;
-  --bg-subtle: #ede8dc;
-  --surface: #ffffff;
-  --surface-elevated: #faf8f3;
-  --surface-hover: #f2ede2;
-  --border: #dfd8ca;
-  --border-strong: #c4baa6;
-  --ink: #15120f;
-  --ink-secondary: #3f3831;
-  --muted: #6b6359;
-  --gold: #9a6b35;
-  --gold-bright: #7d5424;
-  --gold-soft: rgba(154, 107, 53, 0.11);
-  --ruby: #be123c;
-  --ruby-soft: rgba(190, 18, 60, 0.1);
-  --lume: #0284c7;
-  --lume-soft: rgba(2, 132, 199, 0.1);
-  --emerald: #059669;
-  --stage-top: #e8e2d5;
-  --stage-bottom: #d5cdbd;
-  --grid-line: rgba(120, 96, 62, 0.08);
-  color-scheme: light;
+/* Optional Toggle Theme: Nocturne Geneva Salon (Deep Pine-Obsidian & 18K Champagne Gold) */
+[data-theme="dark"] {
+  --bg: #08120e;
+  --bg-subtle: #0c1a15;
+  --surface: #10221b;
+  --surface-elevated: #152b22;
+  --surface-hover: #1b362b;
+  --border: #233d32;
+  --border-strong: #37594a;
+  --ink: #f5f0e6;
+  --ink-secondary: #cfc7b8;
+  --muted: #93a198;
+  --emerald-deep: #071a13;
+  --emerald-mid: #123628;
+  --emerald-hover: #1a4a37;
+  --emerald-ink: #f5f0e6;
+  --gold: #c89d46;
+  --gold-text: #dfba6a;
+  --gold-bright: #e8c97e;
+  --gold-soft: rgba(200, 157, 70, 0.14);
+  --ruby: #e11d48;
+  --ruby-soft: rgba(225, 29, 72, 0.16);
+  --lume: #22d3ee;
+  --lume-soft: rgba(34, 211, 238, 0.14);
+  --pass-bg: rgba(16, 185, 129, 0.12);
+  --pass-border: rgba(200, 157, 70, 0.5);
+  --pass-ink: #6ee7b7;
+  --pass-inline: #34d399;
+  --chart-torque: #d8b263;
+  --chart-amp: #34d399;
+  --chart-cursor: #e11d48;
+  --stage-top: #153e2f;
+  --stage-mid: #0a2219;
+  --stage-bottom: #040f0b;
+  --grid-line: rgba(200, 157, 70, 0.055);
+  color-scheme: dark;
 }
 
 * {
@@ -86,21 +112,52 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.atelier-grid {
+/* Warm Geneva linen archival drafting weave */
+.atelier-linen {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-size: 48px 48px;
 }
 
-.vitrine-stage {
-  background: radial-gradient(
-    ellipse 74% 66% at 50% 44%,
-    var(--stage-top) 0%,
-    var(--stage-bottom) 100%
+/* Brushed 18K Champagne Gold horizontal rule */
+.gold-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(181, 137, 49, 0.55) 20%,
+    rgba(181, 137, 49, 0.85) 50%,
+    rgba(181, 137, 49, 0.55) 80%,
+    transparent 100%
   );
 }
 
+/* Geneva Racing Emerald 3D Tourbillon display pedestal frame */
+.vitrine-pedestal {
+  background: linear-gradient(160deg, #12382a 0%, #0d2b20 48%, #081c15 100%);
+  box-shadow:
+    0 24px 56px -22px rgba(13, 43, 32, 0.42),
+    inset 0 0 0 1px rgba(181, 137, 49, 0.35);
+}
+
+/* Velvet-Emerald 3D Tourbillon interior stage */
+.vitrine-stage {
+  background:
+    radial-gradient(
+      circle at 50% 48%,
+      rgba(214, 175, 92, 0.08) 0%,
+      transparent 44%
+    ),
+    radial-gradient(
+      ellipse 72% 66% at 50% 46%,
+      var(--stage-top) 0%,
+      var(--stage-mid) 52%,
+      var(--stage-bottom) 100%
+    );
+}
+
+/* Midnight Super-LumiNova observatory stage */
 .vitrine-stage-lume {
   background: radial-gradient(
     ellipse 70% 62% at 50% 46%,
@@ -109,12 +166,17 @@ body {
   );
 }
 
+/* Subtle Geneva Maison vellum card shadow */
+.maison-folio {
+  box-shadow: 0 14px 36px -22px rgba(23, 21, 19, 0.14);
+}
+
 /* Precision horology slider */
 input[type="range"].horology-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 4px;
+  height: 3px;
   border-radius: 999px;
   background: var(--border-strong);
   outline: none;
@@ -124,11 +186,11 @@ input[type="range"].horology-slider {
 input[type="range"].horology-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   background: var(--gold);
-  border: 2px solid var(--bg);
+  border: 2px solid var(--surface);
   box-shadow: 0 0 0 1px var(--gold);
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
@@ -139,13 +201,50 @@ input[type="range"].horology-slider::-webkit-slider-thumb:hover {
 }
 
 input[type="range"].horology-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   background: var(--gold);
-  border: 2px solid var(--bg);
+  border: 2px solid var(--surface);
   box-shadow: 0 0 0 1px var(--gold);
   transition: transform 0.15s ease;
+}
+
+/* Stage-embedded slider over dark velvet emerald */
+input[type="range"].horology-slider-vitrine {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(181, 137, 49, 0.35);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].horology-slider-vitrine::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d8b263;
+  border: 2px solid #081c15;
+  box-shadow: 0 0 0 1px #d8b263;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].horology-slider-vitrine::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+input[type="range"].horology-slider-vitrine::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d8b263;
+  border: 2px solid #081c15;
+  box-shadow: 0 0 0 1px #d8b263;
 }
 
 @keyframes pulse-beat {
@@ -174,7 +273,7 @@ input[type="range"].horology-slider::-moz-range-thumb {
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
 @media print {

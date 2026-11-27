@@ -29,6 +29,8 @@ interface CalibreSpecsSectionProps {
   copy: I18nCopy;
 }
 
+const ROMAN_NUMERALS = ['I', 'II', 'III'] as const;
+
 export function CalibreSpecsSection({
   activeCalibreId,
   onSelectCalibre,
@@ -43,87 +45,121 @@ export function CalibreSpecsSection({
 }: CalibreSpecsSectionProps) {
   return (
     <>
-      {/* Section: Three Flagship Calibre Architectures */}
+      {/* Section: Three Flagship Manufacture Calibre Catalogue Plates */}
       <section
         id="specifications"
-        className="border-t border-[var(--border)] bg-[var(--bg)] py-14 lg:py-20"
+        className="scroll-mt-28 border-t border-[var(--border)] bg-[var(--bg)] py-16 lg:py-24"
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl">
-            <p className="font-mono-tech text-[11px] font-semibold tracking-[0.22em] text-[var(--gold)] uppercase">
-              {copy.specsBadge}
-            </p>
-            <h2 className="mt-2 font-serif-luxury text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
+          <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+            <div className="flex items-center gap-3">
+              <span className="h-px w-8 bg-[var(--gold)] sm:w-12" aria-hidden="true" />
+              <p className="font-mono-tech text-[10px] font-semibold tracking-[0.26em] text-[var(--gold-text)] uppercase">
+                {copy.specsBadge}
+              </p>
+              <span className="h-px w-8 bg-[var(--gold)] sm:w-12" aria-hidden="true" />
+            </div>
+            <h2 className="mt-3 font-serif-luxury text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-5xl">
               {copy.specsTitle}
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--muted)]">
               {copy.specsSubtitle}
             </p>
           </div>
 
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
-            {CALIBRES.map((cal) => {
+          <div className="mt-12 grid gap-6 md:grid-cols-3">
+            {CALIBRES.map((cal, idx) => {
               const isSelected = cal.id === activeCalibreId;
               return (
                 <article
                   key={cal.id}
-                  className={`flex flex-col justify-between rounded-xl border p-6 transition ${
+                  className={`maison-folio flex flex-col justify-between overflow-hidden rounded-[2px] border transition ${
                     isSelected
-                      ? 'border-[var(--gold)] bg-[var(--surface-elevated)] shadow-lg shadow-black/20'
+                      ? 'border-[#b58931] bg-[var(--surface)] ring-1 ring-[#b58931]/40'
                       : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono-tech text-[11px] font-semibold tracking-wider text-[var(--gold)]">
-                        {cal.code}
-                      </span>
-                      <span className="rounded-full border border-[var(--border)] px-2.5 py-0.5 font-mono-tech text-[10px] text-[var(--muted)]">
-                        {cal.frequencyHz.toFixed(0)} Hz • {cal.frequencyVph.toLocaleString('en-US')} vph
-                      </span>
+                    {/* Catalogue Plate Crown Header */}
+                    <div
+                      className={`border-b px-6 py-5 transition ${
+                        isSelected
+                          ? 'border-[#b58931] bg-[#0d2b20] text-[#f7f3eb]'
+                          : 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--ink)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`font-mono-tech text-[10px] font-semibold tracking-[0.22em] uppercase ${
+                            isSelected ? 'text-[#d8b263]' : 'text-[var(--gold-text)]'
+                          }`}
+                        >
+                          NO. {ROMAN_NUMERALS[idx] ?? idx + 1} &bull; {cal.code}
+                        </span>
+                        <span
+                          className={`rounded-[2px] border px-2 py-0.5 font-mono-tech text-[9.5px] ${
+                            isSelected
+                              ? 'border-[#b58931]/55 text-[#e8d9b5]'
+                              : 'border-[var(--border)] text-[var(--muted)]'
+                          }`}
+                        >
+                          {cal.frequencyHz.toFixed(0)} Hz &bull; {cal.frequencyVph.toLocaleString('en-US')} vph
+                        </span>
+                      </div>
+
+                      <h3
+                        className={`mt-3 font-serif-luxury text-2xl font-semibold ${
+                          isSelected ? 'text-[#fffdf9]' : 'text-[var(--ink)]'
+                        }`}
+                      >
+                        {cal.name}
+                      </h3>
+                      <p
+                        className={`mt-1 text-xs leading-relaxed ${
+                          isSelected ? 'text-[#d1c9b8]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        {language === 'vi' ? cal.subtitleVi : cal.subtitleEn}
+                      </p>
                     </div>
 
-                    <h3 className="mt-3 font-serif-luxury text-2xl font-semibold text-[var(--ink)]">
-                      {cal.name}
-                    </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
-                      {language === 'vi' ? cal.subtitleVi : cal.subtitleEn}
-                    </p>
-
-                    <dl className="mt-5 space-y-2 border-t border-[var(--border)] pt-4 font-mono-tech text-xs">
-                      <div className="flex justify-between">
+                    {/* Specification Ledger */}
+                    <dl className="divide-y divide-[var(--border)]/70 px-6 py-3 font-mono-tech text-xs">
+                      <div className="flex justify-between py-2.5">
                         <dt className="text-[var(--muted)]">Power Reserve</dt>
                         <dd className="font-semibold text-[var(--ink)]">{cal.powerReserveHours} hours</dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between py-2.5">
                         <dt className="text-[var(--muted)]">Components / Jewels</dt>
                         <dd className="font-semibold text-[var(--ink)]">
                           {cal.components} / {cal.jewels} rubies
                         </dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between py-2.5">
                         <dt className="text-[var(--muted)]">Case Diameter</dt>
                         <dd className="font-semibold text-[var(--ink)]">
-                          {cal.diameterMm.toFixed(1)} × {cal.thicknessMm.toFixed(1)} mm
+                          {cal.diameterMm.toFixed(1)} &times; {cal.thicknessMm.toFixed(1)} mm
                         </dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between py-2.5">
                         <dt className="text-[var(--muted)]">Water Resistance</dt>
                         <dd className="font-semibold text-[var(--ink)]">{cal.waterResistanceM} m</dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-3 py-2.5">
                         <dt className="text-[var(--muted)]">Escapement</dt>
-                        <dd className="max-w-[58%] text-right font-medium text-[var(--ink-secondary)]">
+                        <dd className="max-w-[60%] text-right font-medium text-[var(--ink-secondary)]">
                           {language === 'vi' ? cal.escapementTypeVi : cal.escapementTypeEn}
                         </dd>
                       </div>
                     </dl>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4">
+                  <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface-elevated)] px-6 py-4">
                     <div>
-                      <p className="font-mono-tech text-[10px] uppercase text-[var(--muted)]">Base Valuation</p>
-                      <p className="font-mono-tech text-sm font-bold text-[var(--gold-bright)]">
+                      <p className="font-mono-tech text-[9.5px] tracking-wider uppercase text-[var(--muted)]">
+                        Base Valuation
+                      </p>
+                      <p className="mt-0.5 font-mono-tech text-sm font-bold text-[var(--gold-text)]">
                         {formatCurrency(cal.basePriceVnd, currency)}
                       </p>
                     </div>
@@ -133,10 +169,10 @@ export function CalibreSpecsSection({
                         onSelectCalibre(cal.id);
                         document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'smooth' });
                       }}
-                      className={`rounded-lg px-3.5 py-2 font-mono-tech text-xs font-semibold transition ${
+                      className={`rounded-[2px] border px-3.5 py-2 font-mono-tech text-[11px] font-semibold tracking-wider transition ${
                         isSelected
-                          ? 'bg-[var(--gold)] text-[#08090c]'
-                          : 'border border-[var(--border-strong)] text-[var(--ink)] hover:border-[var(--gold)] hover:text-[var(--gold)]'
+                          ? 'border-[#b58931] bg-[#0d2b20] text-[#ebd39c]'
+                          : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--gold)] hover:text-[var(--gold-text)]'
                       }`}
                     >
                       {isSelected
@@ -155,17 +191,20 @@ export function CalibreSpecsSection({
         </div>
       </section>
 
-      {/* Section: Persistent Collector Vault */}
+      {/* Section: Persistent Private Geneva Collector Vault */}
       <section
         id="collector-vault"
-        className="border-t border-[var(--border)] bg-[var(--bg-subtle)] py-14 lg:py-20"
+        className="scroll-mt-28 border-t border-[var(--border)] bg-[var(--bg-subtle)] py-16 lg:py-24"
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col justify-between gap-5 border-b border-[var(--border)] pb-6 sm:flex-row sm:items-end">
             <div>
-              <p className="font-mono-tech text-[11px] font-semibold tracking-[0.22em] text-[var(--gold)] uppercase">
-                {copy.vaultBadge}
-              </p>
+              <div className="flex items-center gap-3">
+                <span className="h-px w-6 bg-[var(--gold)]" aria-hidden="true" />
+                <p className="font-mono-tech text-[10px] font-semibold tracking-[0.26em] text-[var(--gold-text)] uppercase">
+                  {copy.vaultBadge}
+                </p>
+              </div>
               <h2 className="mt-2 font-serif-luxury text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
                 {copy.vaultTitle}
               </h2>
@@ -178,29 +217,33 @@ export function CalibreSpecsSection({
               <button
                 type="button"
                 onClick={onExportCurrentJson}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 font-mono-tech text-xs font-medium text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 font-mono-tech text-[11px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold-text)]"
               >
-                <DownloadIcon className="h-3.5 w-3.5" />
+                <DownloadIcon className="h-3.5 w-3.5 text-[var(--gold)]" />
                 <span>{copy.exportJson}</span>
               </button>
               <button
                 type="button"
                 onClick={onExportCurrentCsv}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 font-mono-tech text-xs font-medium text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 font-mono-tech text-[11px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold-text)]"
               >
-                <DownloadIcon className="h-3.5 w-3.5" />
+                <DownloadIcon className="h-3.5 w-3.5 text-[var(--gold)]" />
                 <span>{copy.exportCsv}</span>
               </button>
             </div>
           </div>
 
           {vault.length === 0 ? (
-            <div className="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-6 py-12 text-center">
-              <VaultIcon className="h-9 w-9 text-[var(--muted)]" />
-              <p className="mt-3 max-w-md text-sm text-[var(--muted)]">{copy.vaultEmpty}</p>
+            <div className="mt-8 flex flex-col items-center justify-center rounded-[2px] border border-dashed border-[var(--gold)]/60 bg-[var(--surface)] px-6 py-14 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--gold)]/45 bg-[var(--bg)]">
+                <VaultIcon className="h-6 w-6 text-[var(--gold-text)]" />
+              </div>
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-[var(--muted)]">
+                {copy.vaultEmpty}
+              </p>
             </div>
           ) : (
-            <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               {vault.map((item) => {
                 const cal = getCalibreById(item.config.calibreId);
                 const metal = getCaseMetalById(item.config.caseMetalId);
@@ -209,18 +252,18 @@ export function CalibreSpecsSection({
                 return (
                   <div
                     key={item.id}
-                    className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
+                    className="maison-folio flex flex-col justify-between rounded-[2px] border border-[var(--border)] border-t-2 border-t-[var(--gold)] bg-[var(--surface)] p-5"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-tech text-xs font-bold text-[var(--gold)]">
+                        <span className="font-mono-tech text-xs font-bold tracking-wider text-[var(--gold-text)]">
                           {item.config.serialNumber}
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${
+                          className={`rounded-[2px] border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${
                             item.coscCertified
-                              ? 'bg-emerald-500/10 text-emerald-400'
-                              : 'bg-[var(--ruby-soft)] text-[var(--ruby)]'
+                              ? 'border-[var(--pass-border)] bg-[var(--pass-bg)] text-[var(--pass-ink)]'
+                              : 'border-[var(--ruby)]/50 bg-[var(--ruby-soft)] text-[var(--ruby)]'
                           }`}
                         >
                           {item.coscMeanRate >= 0 ? '+' : ''}
@@ -228,7 +271,7 @@ export function CalibreSpecsSection({
                         </span>
                       </div>
 
-                      <h3 className="mt-2 font-serif-luxury text-xl font-semibold text-[var(--ink)]">
+                      <h3 className="mt-2.5 font-serif-luxury text-2xl font-semibold text-[var(--ink)]">
                         {cal.name}
                       </h3>
 
@@ -237,7 +280,7 @@ export function CalibreSpecsSection({
                         <p>{language === 'vi' ? dial.nameVi : dial.nameEn}</p>
                         <p>{language === 'vi' ? strap.nameVi : strap.nameEn}</p>
                         {item.config.engraving && (
-                          <p className="font-mono-tech text-[11px] text-[var(--ink-secondary)]">
+                          <p className="pt-1 font-mono-tech text-[11px] font-medium text-[var(--ink-secondary)]">
                             &ldquo;{item.config.engraving}&rdquo;
                           </p>
                         )}
@@ -255,7 +298,7 @@ export function CalibreSpecsSection({
                             onLoadVaultBuild(item.config);
                             document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'smooth' });
                           }}
-                          className="rounded-md bg-[var(--gold-soft)] px-2.5 py-1.5 font-mono-tech text-[11px] font-semibold text-[var(--gold-bright)] transition hover:bg-[var(--gold)] hover:text-[#08090c]"
+                          className="rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-2.5 py-1.5 font-mono-tech text-[10.5px] font-semibold text-[#f7f3eb] transition hover:bg-[#143d2e]"
                         >
                           {copy.vaultLoad}
                         </button>
@@ -263,7 +306,7 @@ export function CalibreSpecsSection({
                           type="button"
                           onClick={() => onDeleteVaultBuild(item.id)}
                           aria-label={copy.vaultDelete}
-                          className="rounded-md border border-[var(--border)] p-1.5 text-[var(--muted)] transition hover:border-[var(--ruby)] hover:text-[var(--ruby)]"
+                          className="rounded-[2px] border border-[var(--border)] p-1.5 text-[var(--muted)] transition hover:border-[var(--ruby)] hover:text-[var(--ruby)]"
                         >
                           <TrashIcon className="h-3.5 w-3.5" />
                         </button>

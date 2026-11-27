@@ -74,7 +74,8 @@ const WARP_SPEEDS: TimeWarpSpeed[] = [1, 60, 3600];
 
 export function App() {
   const [language, setLanguage] = useState<Language>('en');
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  // Default Geneva Haute Horlogerie Ivory & Racing Emerald Salon ('light'); Nocturne toggle preserved ('dark')
+  const [theme, setTheme] = useState<ThemeMode>('light');
   const [currency, setCurrency] = useState<Currency>('VND');
   const [config, setConfig] = useState<WatchConfiguration>(DEFAULT_WATCH_CONFIG);
 
@@ -154,7 +155,7 @@ export function App() {
     return () => window.cancelAnimationFrame(raf);
   }, [chronoRunning]);
 
-  // Camera Preset Selection (smartly syncs Exploded & Lume Night states!)
+  // Camera Preset Selection (smartly syncs Exploded & Lume Night states)
   const handleSelectCamera = (preset: CameraPresetId) => {
     setCameraPreset(preset);
     if (preset === 'exploded') {
@@ -262,262 +263,344 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      {/* Sticky Haute Horlogerie Top Navigation */}
-      <header className="no-print sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
-          {/* Brand Crest */}
-          <a href="#atelier-stage" className="flex shrink-0 items-center gap-2">
-            <CrestIcon className="h-7 w-7 shrink-0 text-[var(--gold)] sm:h-8 sm:w-8" />
-            <div className="leading-none">
-              <span className="block font-serif-luxury text-base font-bold tracking-[0.09em] text-[var(--ink)] sm:text-xl sm:tracking-[0.14em]">
+      {/* Centered Geneva Haute Horlogerie Swiss Maison Masthead */}
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
+        {/* Top Racing Emerald & Brushed 18K Gold Ribbon */}
+        <div className="h-1.5 w-full bg-[#0d2b20] border-b border-[#b58931]/70" />
+
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+          {/* Tier 1: Symmetric Maison Masthead — Centered Crest & Wordmark */}
+          <div className="grid grid-cols-2 items-center gap-y-2 py-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-y-0 sm:py-2.5">
+            {/* Centered Swiss Maison Brand Crest & Wordmark */}
+            <a
+              href="#atelier-stage"
+              className="col-span-2 flex flex-col items-center text-center sm:col-span-1 sm:order-2"
+            >
+              <div className="flex items-center gap-3">
+                <span className="h-px w-7 bg-gradient-to-r from-transparent to-[var(--gold)] sm:w-12" />
+                <CrestIcon className="h-5 w-5 shrink-0 text-[var(--gold)] sm:h-6 sm:w-6" />
+                <span className="h-px w-7 bg-gradient-to-l from-transparent to-[var(--gold)] sm:w-12" />
+              </div>
+              <span className="mt-0.5 block font-serif-luxury text-xl font-semibold leading-none tracking-[0.28em] text-[var(--ink)] sm:text-[25px]">
                 {copy.brandName}
               </span>
-              <span className="hidden font-mono-tech text-[9px] tracking-[0.22em] text-[var(--gold)] sm:block">
+              <span className="mt-0.5 block font-mono-tech text-[8.5px] font-medium tracking-[0.26em] text-[var(--gold-text)] sm:text-[9px]">
                 {copy.brandOrigin}
               </span>
-            </div>
-          </a>
+            </a>
 
-          {/* Primary Anchor Links */}
-          <nav className="hidden items-center gap-6 text-xs font-medium tracking-wide text-[var(--ink-secondary)] lg:flex">
-            <a href="#atelier-stage" className="transition hover:text-[var(--gold)]">
+            {/* Left Salon Utilities: 4Hz Escapement Audio & Currency */}
+            <div className="flex items-center justify-start gap-1.5 sm:order-1">
+              <button
+                type="button"
+                data-testid="sound-toggle-btn"
+                onClick={handleToggleSound}
+                title={soundActive ? copy.soundOn : copy.soundOff}
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[10px] font-medium tracking-wider transition sm:px-2.5 sm:text-[10.5px] ${
+                  soundActive
+                    ? 'border-[#b58931] bg-[#0d2b20] text-[#ebd39c]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:border-[var(--gold)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {soundActive ? <SoundOnIcon className="h-3.5 w-3.5" /> : <SoundOffIcon className="h-3.5 w-3.5" />}
+                <span className="hidden lg:inline">{soundActive ? copy.soundOn : copy.soundOff}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="currency-toggle-btn"
+                onClick={() => setCurrency((c) => (c === 'VND' ? 'USD' : 'VND'))}
+                className="inline-flex rounded-[2px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)] sm:px-2.5 sm:text-[10.5px]"
+              >
+                {currency}
+              </button>
+            </div>
+
+            {/* Right Salon Utilities: Language, Theme & Acquire VietQR */}
+            <div className="flex items-center justify-end gap-1.5 sm:order-3">
+              <button
+                type="button"
+                data-testid="lang-toggle-btn"
+                onClick={() => setLanguage((l) => (l === 'en' ? 'vi' : 'en'))}
+                className="rounded-[2px] border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)] sm:px-2.5 sm:text-[10.5px]"
+              >
+                {language.toUpperCase()}
+              </button>
+
+              <button
+                type="button"
+                data-testid="theme-toggle-btn"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                aria-label="Toggle Geneva Ivory or Nocturne Salon Theme"
+                className="rounded-[2px] border border-[var(--border)] bg-[var(--bg)] p-1.5 text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--gold-text)]"
+              >
+                {theme === 'dark' ? (
+                  <SunIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                ) : (
+                  <MoonIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="header-acquire-btn"
+                onClick={() => setCheckoutModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-2.5 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb] transition hover:bg-[#143d2e] sm:px-3.5 sm:text-[10.5px]"
+              >
+                <QrIcon className="h-3.5 w-3.5 text-[#d8b263]" />
+                <span className="hidden md:inline">{copy.acquireCta}</span>
+                <span className="md:hidden">QR</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Brushed 18K Champagne Gold Divider Rule */}
+          <div className="gold-rule hidden w-full sm:block" />
+
+          {/* Tier 2: Centered Haute Horlogerie Boutique Navigation */}
+          <nav
+            aria-label="Primary Maison Navigation"
+            className="hidden items-center justify-center gap-6 py-1.5 text-[10px] font-medium tracking-[0.22em] uppercase text-[var(--ink-secondary)] sm:flex lg:gap-9"
+          >
+            <a href="#atelier-stage" className="transition hover:text-[var(--gold-text)]">
               {copy.navAtelier}
             </a>
-            <a href="#chronometer-lab" className="transition hover:text-[var(--gold)]">
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#chronometer-lab" className="transition hover:text-[var(--gold-text)]">
               {copy.navChronometer}
             </a>
-            <a href="#specifications" className="transition hover:text-[var(--gold)]">
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#specifications" className="transition hover:text-[var(--gold-text)]">
               {copy.navSpecs}
             </a>
-            <a href="#collector-vault" className="transition hover:text-[var(--gold)]">
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#collector-vault" className="transition hover:text-[var(--gold-text)]">
               {copy.navVault} ({vault.length})
             </a>
           </nav>
-
-          {/* Compact Utility & Boutique Controls */}
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <button
-              type="button"
-              data-testid="sound-toggle-btn"
-              onClick={handleToggleSound}
-              title={soundActive ? copy.soundOn : copy.soundOff}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 font-mono-tech text-[10px] font-medium transition sm:px-2.5 sm:text-[11px] ${
-                soundActive
-                  ? 'border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold-bright)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-              }`}
-            >
-              {soundActive ? <SoundOnIcon className="h-3.5 w-3.5" /> : <SoundOffIcon className="h-3.5 w-3.5" />}
-              <span className="hidden xl:inline">{soundActive ? copy.soundOn : copy.soundOff}</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="currency-toggle-btn"
-              onClick={() => setCurrency((c) => (c === 'VND' ? 'USD' : 'VND'))}
-              className="hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 font-mono-tech text-[11px] font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)] sm:inline-flex"
-            >
-              {currency}
-            </button>
-
-            <button
-              type="button"
-              data-testid="lang-toggle-btn"
-              onClick={() => setLanguage((l) => (l === 'en' ? 'vi' : 'en'))}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 font-mono-tech text-[10px] font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)] sm:text-[11px]"
-            >
-              {language.toUpperCase()}
-            </button>
-
-            <button
-              type="button"
-              data-testid="theme-toggle-btn"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              aria-label="Toggle Light or Dark Theme"
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
-            >
-              {theme === 'dark' ? <SunIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <MoonIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
-            </button>
-
-            <button
-              type="button"
-              data-testid="header-acquire-btn"
-              onClick={() => setCheckoutModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[var(--gold)] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold text-[#08090c] transition hover:bg-[var(--gold-bright)] sm:gap-1.5 sm:px-3 sm:text-[11px]"
-            >
-              <QrIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{copy.acquireCta}</span>
-              <span className="sm:hidden">QR</span>
-            </button>
-          </div>
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Boutique Salon Content */}
       <main className="no-print">
-        {/* HERO SECTION: 3D MECHANICAL TOURBILLON VITRINE + BESPOKE ATELIER CONFIGURATOR */}
+        {/* HERO SECTION: FRAMED VELVET-EMERALD 3D TOURBILLON PEDESTAL + BESPOKE COMMISSION FOLIO */}
         <section
           id="atelier-stage"
-          className="atelier-grid relative py-4 lg:py-5"
+          className="atelier-linen relative scroll-mt-28 py-4 lg:py-6"
         >
           <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
-            <div className="grid gap-4 lg:grid-cols-12 lg:items-stretch">
-              {/* LEFT 8 COLUMNS: LIVE 3D TOURBILLON STAGE */}
-              <div className="flex flex-col gap-2.5 lg:col-span-8">
-                <div
-                  className={`relative h-[490px] w-full overflow-hidden rounded-2xl border border-[var(--border)] shadow-2xl sm:h-[550px] lg:h-[672px] ${
-                    lumeNight ? 'vitrine-stage-lume' : 'vitrine-stage'
-                  }`}
-                >
-                  {/* 3D WebGL Canvas */}
-                  <TourbillonStage3D
-                    config={config}
-                    cameraPreset={cameraPreset}
-                    explodeProgress={explodeProgress}
-                    lumeNight={lumeNight}
-                    timeWarp={timeWarp}
-                    powerReserveHours={powerReserveHours}
-                    chronoElapsedMs={chronoElapsedMs}
-                    windPulseCount={windPulseCount}
-                    pusherTopPulseCount={pusherTopPulse}
-                    pusherBottomPulseCount={pusherBottomPulse}
-                    theme={theme}
+            {/* Editorial Geneva Salon Reference Bar */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+              <div className="flex items-center gap-3">
+                <span className="h-px w-6 bg-[var(--gold)]" aria-hidden="true" />
+                <span className="font-mono-tech text-[10px] font-semibold tracking-[0.24em] text-[var(--gold-text)] uppercase">
+                  {copy.heroBadge}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 font-mono-tech text-[10px] tracking-[0.16em] text-[var(--muted)]">
+                <span>REF. {activeCalibre.code}</span>
+                <span className="text-[var(--gold)]">/</span>
+                <span className="font-semibold text-[var(--ink)]">{config.serialNumber}</span>
+              </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
+              {/* LEFT 8 COLUMNS: FRAMED VELVET-EMERALD 3D TOURBILLON DISPLAY PEDESTAL */}
+              <div className="flex flex-col gap-3 lg:col-span-8">
+                {/* Deep Geneva Racing Emerald Pedestal Frame with 18K Champagne Gold Corner Ticks */}
+                <div className="vitrine-pedestal relative rounded-[3px] border border-[#b58931]/65 p-2.5 sm:p-3.5">
+                  {/* Architectural 18K Champagne Gold Corner Ticks (TL, TR, BL, BR) */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 left-1.5 z-20 h-4 w-4 border-t-2 border-l-2 border-[#d8b263]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 right-1.5 z-20 h-4 w-4 border-t-2 border-r-2 border-[#d8b263]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 left-1.5 z-20 h-4 w-4 border-b-2 border-l-2 border-[#d8b263]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-1.5 bottom-1.5 z-20 h-4 w-4 border-r-2 border-b-2 border-[#d8b263]"
                   />
 
-                  {/* Responsive Zero-Overlap Top HUD Bar */}
-                  <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)]/70 bg-[var(--bg)]/82 px-2.5 py-1 backdrop-blur-md sm:gap-2 sm:px-3">
-                        <span className="beat-dot h-2 w-2 rounded-full bg-[var(--ruby)]" />
-                        <span className="font-mono-tech text-[10px] font-semibold tracking-wider text-[var(--ink)]">
-                          {activeCalibre.code} • {activeCalibre.frequencyVph.toLocaleString('en-US')} VPH
-                        </span>
-                      </div>
-                      <div className="hidden items-center gap-2 self-start rounded-full border border-[var(--border)]/80 bg-[var(--bg)]/72 px-2.5 py-0.5 font-mono-tech text-[10px] text-[var(--muted)] backdrop-blur-sm sm:inline-flex">
-                        <span>{copy.dragHint}</span>
-                        <span>•</span>
-                        <span className="text-[var(--gold-bright)]">
-                          {powerReserveHours.toFixed(0)}h / {activeCalibre.powerReserveHours}h
-                        </span>
-                      </div>
-                    </div>
+                  {/* Subtle Horological Cardinal Ticks on Inner Bezel */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 left-1/2 z-20 h-2 w-px -translate-x-1/2 bg-[#d8b263]/75"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 left-1/2 z-20 h-2 w-px -translate-x-1/2 bg-[#d8b263]/75"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-1.5 z-20 h-px w-2 -translate-y-1/2 bg-[#d8b263]/75"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-1.5 z-20 h-px w-2 -translate-y-1/2 bg-[#d8b263]/75"
+                  />
 
-                    <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-                      <div className="inline-flex items-center rounded-lg border border-[var(--border-strong)]/70 bg-[var(--bg)]/82 p-0.5 backdrop-blur-md">
-                        <span className="hidden px-2 font-mono-tech text-[10px] uppercase text-[var(--muted)] sm:inline">
-                          {copy.timeWarpLabel}
-                        </span>
-                        {WARP_SPEEDS.map((spd) => (
-                          <button
-                            key={spd}
-                            type="button"
-                            onClick={() => setTimeWarp(spd)}
-                            className={`rounded-md px-2 py-1 font-mono-tech text-[10px] font-semibold transition ${
-                              timeWarp === spd
-                                ? 'bg-[var(--gold)] text-[#08090c]'
-                                : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                            }`}
-                          >
-                            {spd}x
-                          </button>
-                        ))}
-                      </div>
+                  {/* Velvet-Emerald Interior Vitrine Stage */}
+                  <div
+                    className={`relative h-[450px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/35 sm:h-[520px] lg:h-[586px] ${
+                      lumeNight ? 'vitrine-stage-lume' : 'vitrine-stage'
+                    }`}
+                  >
+                    {/* 3D WebGL Mechanical Tourbillon Canvas */}
+                    <TourbillonStage3D
+                      config={config}
+                      cameraPreset={cameraPreset}
+                      explodeProgress={explodeProgress}
+                      lumeNight={lumeNight}
+                      timeWarp={timeWarp}
+                      powerReserveHours={powerReserveHours}
+                      chronoElapsedMs={chronoElapsedMs}
+                      windPulseCount={windPulseCount}
+                      pusherTopPulseCount={pusherTopPulse}
+                      pusherBottomPulseCount={pusherBottomPulse}
+                      theme={theme}
+                    />
 
-                      <button
-                        type="button"
-                        data-testid="lume-night-btn"
-                        onClick={handleToggleLume}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 font-mono-tech text-[10px] font-semibold backdrop-blur-md transition sm:gap-1.5 sm:px-2.5 ${
-                          lumeNight
-                            ? 'border-[var(--lume)] bg-[var(--lume-soft)] text-[var(--lume)]'
-                            : 'border-[var(--border-strong)]/70 bg-[var(--bg)]/82 text-[var(--ink-secondary)] hover:border-[var(--lume)]'
-                        }`}
-                      >
-                        <MoonIcon className="h-3.5 w-3.5" />
-                        <span>{copy.lumeNight}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Bottom HUD Overlay: Chronograph Strip + Exploded Calibre Slider */}
-                  <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                    {/* Interactive Chronograph Widget */}
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-strong)]/75 bg-[var(--bg)]/85 px-3 py-2 backdrop-blur-md">
-                      <div className="mr-1">
-                        <span className="block font-mono-tech text-[9px] tracking-widest uppercase text-[var(--muted)]">
-                          {copy.chronoTitle}
-                        </span>
-                        <span
-                          data-testid="chrono-readout"
-                          className="font-mono-tech text-sm font-bold text-[var(--ink)]"
-                        >
-                          {formatChronoTime(chronoElapsedMs)}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        data-testid="chrono-start-btn"
-                        onClick={handleChronoToggle}
-                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-mono-tech text-[10px] font-bold transition ${
-                          chronoRunning
-                            ? 'bg-[var(--ruby)] text-white'
-                            : 'bg-[var(--gold)] text-[#08090c] hover:bg-[var(--gold-bright)]'
-                        }`}
-                      >
-                        {chronoRunning ? <PauseIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}
-                        <span>{chronoRunning ? copy.chronoPause : copy.chronoStart}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="chrono-lap-btn"
-                        onClick={handleChronoLap}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1.5 font-mono-tech text-[10px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)]"
-                      >
-                        <FlagIcon className="h-3 w-3" />
-                        <span>{copy.chronoLap}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="chrono-reset-btn"
-                        onClick={handleChronoReset}
-                        aria-label={copy.chronoReset}
-                        className="rounded-md border border-[var(--border)] p-1.5 text-[var(--muted)] transition hover:border-[var(--ruby)] hover:text-[var(--ruby)]"
-                      >
-                        <ResetIcon className="h-3 w-3" />
-                      </button>
-                    </div>
-
-                    {/* 7-Layer Exploded Calibre Slider */}
-                    <div className="flex items-center gap-3 rounded-xl border border-[var(--border-strong)]/75 bg-[var(--bg)]/85 px-3.5 py-2 backdrop-blur-md sm:min-w-[235px]">
-                      <LayersIcon className="h-4 w-4 shrink-0 text-[var(--gold)]" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between font-mono-tech text-[10px]">
-                          <span className="uppercase text-[var(--muted)]">{copy.explodedLabel}</span>
-                          <span data-testid="explode-pct" className="font-bold text-[var(--gold-bright)]">
-                            {Math.round(explodeProgress * 100)}%
+                    {/* Top Brass & Emerald Instrument Plaque HUD */}
+                    <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-col gap-1">
+                        <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/82 px-2.5 py-1 backdrop-blur-md sm:px-3">
+                          <span className="beat-dot h-2 w-2 rounded-full bg-[#e11d48]" />
+                          <span className="font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb]">
+                            {activeCalibre.code} &bull; {activeCalibre.frequencyVph.toLocaleString('en-US')} VPH
                           </span>
                         </div>
-                        <input
-                          type="range"
-                          data-testid="explode-slider"
-                          aria-label={copy.explodedLabel}
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          value={explodeProgress}
-                          onChange={(e) => handleExplodeChange(Number(e.target.value))}
-                          className="horology-slider mt-1"
-                        />
+                        <div className="hidden items-center gap-2 self-start rounded-[2px] border border-[#b58931]/25 bg-[#061811]/72 px-2.5 py-0.5 font-mono-tech text-[10px] text-[#c8c0b0] backdrop-blur-sm sm:inline-flex">
+                          <span>{copy.dragHint}</span>
+                          <span className="text-[#b58931]">&bull;</span>
+                          <span className="text-[#e8c97e]">
+                            {powerReserveHours.toFixed(0)}h / {activeCalibre.powerReserveHours}h
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+                        <div className="inline-flex items-center rounded-[2px] border border-[#b58931]/45 bg-[#061811]/82 p-0.5 backdrop-blur-md">
+                          <span className="hidden px-2 font-mono-tech text-[10px] tracking-wider uppercase text-[#c2b9a7] sm:inline">
+                            {copy.timeWarpLabel}
+                          </span>
+                          {WARP_SPEEDS.map((spd) => (
+                            <button
+                              key={spd}
+                              type="button"
+                              onClick={() => setTimeWarp(spd)}
+                              className={`rounded-[1px] px-2 py-1 font-mono-tech text-[10px] font-semibold transition ${
+                                timeWarp === spd
+                                  ? 'bg-[#b58931] text-[#071912]'
+                                  : 'text-[#dfd7c8] hover:text-[#ffffff]'
+                              }`}
+                            >
+                              {spd}x
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="lume-night-btn"
+                          onClick={handleToggleLume}
+                          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider backdrop-blur-md transition sm:gap-1.5 sm:px-2.5 ${
+                            lumeNight
+                              ? 'border-[#22d3ee] bg-[#0e7490]/35 text-[#7ef9ff]'
+                              : 'border-[#b58931]/45 bg-[#061811]/82 text-[#e8e1d3] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
+                          }`}
+                        >
+                          <MoonIcon className="h-3.5 w-3.5" />
+                          <span>{copy.lumeNight}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Bottom HUD Overlay: Chronograph Plaque + 7-Layer Exploded Slider */}
+                    <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                      {/* Interactive Chronograph Widget */}
+                      <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/85 px-3 py-2 backdrop-blur-md">
+                        <div className="mr-1">
+                          <span className="block font-mono-tech text-[9px] tracking-[0.18em] uppercase text-[#c7bda9]">
+                            {copy.chronoTitle}
+                          </span>
+                          <span
+                            data-testid="chrono-readout"
+                            className="font-mono-tech text-sm font-bold text-[#f7f3eb]"
+                          >
+                            {formatChronoTime(chronoElapsedMs)}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="chrono-start-btn"
+                          onClick={handleChronoToggle}
+                          className={`inline-flex items-center gap-1 rounded-[2px] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold tracking-wider uppercase transition ${
+                            chronoRunning
+                              ? 'bg-[#e11d48] text-white'
+                              : 'bg-[#b58931] text-[#071912] hover:bg-[#d8b263]'
+                          }`}
+                        >
+                          {chronoRunning ? <PauseIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}
+                          <span>{chronoRunning ? copy.chronoPause : copy.chronoStart}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="chrono-lap-btn"
+                          onClick={handleChronoLap}
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[#b58931]/55 bg-[#0d2b20] px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb] transition hover:border-[#d8b263]"
+                        >
+                          <FlagIcon className="h-3 w-3 text-[#d8b263]" />
+                          <span>{copy.chronoLap}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="chrono-reset-btn"
+                          onClick={handleChronoReset}
+                          aria-label={copy.chronoReset}
+                          className="rounded-[2px] border border-[#b58931]/35 p-1.5 text-[#c7bda9] transition hover:border-[#e11d48] hover:text-[#fb7185]"
+                        >
+                          <ResetIcon className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      {/* 7-Layer Exploded Calibre Slider */}
+                      <div className="flex items-center gap-3 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/85 px-3.5 py-2 backdrop-blur-md sm:min-w-[240px]">
+                        <LayersIcon className="h-4 w-4 shrink-0 text-[#d8b263]" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between font-mono-tech text-[10px]">
+                            <span className="tracking-wider uppercase text-[#c7bda9]">{copy.explodedLabel}</span>
+                            <span data-testid="explode-pct" className="font-bold text-[#e8c97e]">
+                              {Math.round(explodeProgress * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            data-testid="explode-slider"
+                            aria-label={copy.explodedLabel}
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={explodeProgress}
+                            onChange={(e) => handleExplodeChange(Number(e.target.value))}
+                            className="horology-slider-vitrine mt-1"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* 7 Cinematic Macro Camera Bar */}
-                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
+                {/* 7 Cinematic Macro Camera Atelier Rail */}
+                <div className="flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--surface)] p-2">
                   {CAMERA_ORDER.map((cam) => {
                     const active = cameraPreset === cam;
                     return (
@@ -526,10 +609,10 @@ export function App() {
                         type="button"
                         data-testid={`cam-${cam}`}
                         onClick={() => handleSelectCamera(cam)}
-                        className={`flex-1 basis-[calc(33%-6px)] rounded-lg px-2.5 py-2 font-mono-tech text-[11px] font-medium whitespace-nowrap transition sm:basis-auto ${
+                        className={`flex-1 basis-[calc(33%-6px)] rounded-[2px] border px-2.5 py-2 font-mono-tech text-[10.5px] tracking-wide whitespace-nowrap transition sm:basis-auto ${
                           active
-                            ? 'bg-[var(--gold)] font-bold text-[#08090c]'
-                            : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]'
+                            ? 'border-[#b58931] bg-[#0d2b20] font-semibold text-[#f7f3eb]'
+                            : 'border-transparent bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--gold)]/50 hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]'
                         }`}
                       >
                         {copy.cameras[cam]}
@@ -539,227 +622,230 @@ export function App() {
                 </div>
               </div>
 
-              {/* RIGHT 4 COLUMNS: BESPOKE MAISON CONFIGURATOR */}
-              <aside className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl lg:col-span-4">
-                <div className="space-y-3">
-                  {/* Active Timepiece Title & Live Valuation */}
-                  <div className="border-b border-[var(--border)] pb-3">
-                    <p className="font-mono-tech text-[10px] font-semibold tracking-[0.2em] text-[var(--gold)] uppercase">
-                      {copy.heroBadge}
+              {/* RIGHT 4 COLUMNS: BESPOKE GENEVA MAISON COMMISSION FOLIO */}
+              <aside className="maison-folio flex flex-col justify-between overflow-hidden rounded-[3px] border border-[var(--border)] bg-[var(--surface)] lg:col-span-4">
+                <div>
+                  {/* Deep Geneva Racing Emerald Header Plaque */}
+                  <div className="border-b-2 border-[#b58931] bg-[#0d2b20] px-4 py-3.5 text-[#f7f3eb] sm:px-5">
+                    <p className="font-mono-tech text-[9.5px] font-semibold tracking-[0.22em] text-[#d8b263] uppercase">
+                      {copy.configTitle}
                     </p>
-                    <h1 className="mt-0.5 font-serif-luxury text-2xl font-bold leading-tight text-[var(--ink)]">
+                    <h1 className="mt-0.5 font-serif-luxury text-2xl font-semibold leading-tight tracking-wide text-[#fffdf9] sm:text-[26px]">
                       {activeCalibre.name}
                     </h1>
-                    <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+                    <p className="mt-0.5 text-[11px] leading-snug text-[#d2cab9]">
                       {language === 'vi' ? activeCalibre.subtitleVi : activeCalibre.subtitleEn}
                     </p>
 
-                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                      <span className="font-mono-tech text-[10px] uppercase text-[var(--muted)]">
+                    <div className="mt-2.5 flex items-baseline justify-between gap-2 border-t border-[#b58931]/35 pt-2.5">
+                      <span className="font-mono-tech text-[9px] tracking-[0.14em] uppercase text-[#c7bda9]">
                         {copy.priceValuation}
                       </span>
                       <span
                         data-testid="live-price-readout"
-                        className="font-mono-tech text-base font-bold text-[var(--gold-bright)]"
+                        className="shrink-0 whitespace-nowrap font-mono-tech text-[15px] font-bold text-[#e8c97e]"
                       >
                         {formatCurrency(pricing.totalVnd, currency)}
                       </span>
                     </div>
                   </div>
 
-                  {/* 1. Calibre Selector */}
-                  <div>
-                    <p className="font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[var(--muted)]">
-                      {copy.configCalibre}
-                    </p>
-                    <div className="mt-1 grid grid-cols-3 gap-1.5">
-                      {CALIBRES.map((cal) => {
-                        const active = config.calibreId === cal.id;
-                        return (
-                          <button
-                            key={cal.id}
-                            type="button"
-                            onClick={() => setConfig((prev) => ({ ...prev, calibreId: cal.id }))}
-                            className={`rounded-lg border px-2 py-1.5 text-left transition ${
-                              active
-                                ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
-                                : 'border-[var(--border)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            <span className="block font-mono-tech text-[10px] font-bold text-[var(--gold-bright)]">
-                              {cal.code.replace('CAL. ', '')}
-                            </span>
-                            <span className="block truncate text-[11px] font-medium text-[var(--ink)]">
-                              {cal.id === 't01'
-                                ? 'Tourbillon'
-                                : cal.id === 'rattrapante'
-                                  ? 'Rattrapante'
-                                  : 'Perpetual'}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  {/* Configurator Atelier Specifications */}
+                  <div className="space-y-2.5 p-4">
+                    {/* 1. Calibre Selector */}
+                    <div>
+                      <p className="font-mono-tech text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[var(--muted)]">
+                        {copy.configCalibre}
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {CALIBRES.map((cal) => {
+                          const active = config.calibreId === cal.id;
+                          return (
+                            <button
+                              key={cal.id}
+                              type="button"
+                              onClick={() => setConfig((prev) => ({ ...prev, calibreId: cal.id }))}
+                              className={`rounded-[2px] border px-2 py-2 text-left transition ${
+                                active
+                                  ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
+                                  : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <span className="block font-mono-tech text-[9.5px] font-bold text-[var(--gold-text)]">
+                                {cal.code.replace('CAL. ', '')}
+                              </span>
+                              <span className="block truncate text-[11px] font-medium text-[var(--ink)]">
+                                {cal.id === 't01'
+                                  ? 'Tourbillon'
+                                  : cal.id === 'rattrapante'
+                                    ? 'Rattrapante'
+                                    : 'Perpetual'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* 2. Case Metal Selector */}
-                  <div>
-                    <p className="font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[var(--muted)]">
-                      {copy.configMetal}
-                    </p>
-                    <div className="mt-1 grid grid-cols-2 gap-1.5">
-                      {CASE_METALS.map((m) => {
-                        const active = config.caseMetalId === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setConfig((prev) => ({ ...prev, caseMetalId: m.id }))}
-                            className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                              active
-                                ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
-                                : 'border-[var(--border)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            <span
-                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
-                              style={{ backgroundColor: m.hex }}
-                            />
-                            <span className="truncate text-[11px] font-medium text-[var(--ink)]">
-                              {language === 'vi' ? m.nameVi : m.nameEn}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    {/* 2. Case Metal Selector */}
+                    <div>
+                      <p className="font-mono-tech text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[var(--muted)]">
+                        {copy.configMetal}
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {CASE_METALS.map((m) => {
+                          const active = config.caseMetalId === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setConfig((prev) => ({ ...prev, caseMetalId: m.id }))}
+                              className={`flex items-center gap-2 rounded-[2px] border px-2.5 py-2 text-left transition ${
+                                active
+                                  ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
+                                  : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <span
+                                className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--border-strong)] shadow-inner"
+                                style={{ backgroundColor: m.hex }}
+                              />
+                              <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                                {language === 'vi' ? m.nameVi : m.nameEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* 3. Skeleton Dial Finish */}
-                  <div>
-                    <p className="font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[var(--muted)]">
-                      {copy.configDial}
-                    </p>
-                    <div className="mt-1 grid grid-cols-2 gap-1.5">
-                      {DIAL_FINISHES.map((d) => {
-                        const active = config.dialFinishId === d.id;
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => setConfig((prev) => ({ ...prev, dialFinishId: d.id }))}
-                            className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                              active
-                                ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
-                                : 'border-[var(--border)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            <span
-                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
-                              style={{ backgroundColor: d.bridgeHex }}
-                            />
-                            <span className="truncate text-[11px] font-medium text-[var(--ink)]">
-                              {language === 'vi' ? d.nameVi : d.nameEn}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    {/* 3. Skeleton Dial Finish */}
+                    <div>
+                      <p className="font-mono-tech text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[var(--muted)]">
+                        {copy.configDial}
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {DIAL_FINISHES.map((d) => {
+                          const active = config.dialFinishId === d.id;
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() => setConfig((prev) => ({ ...prev, dialFinishId: d.id }))}
+                              className={`flex items-center gap-2 rounded-[2px] border px-2.5 py-2 text-left transition ${
+                                active
+                                  ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
+                                  : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <span
+                                className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--border-strong)]"
+                                style={{ backgroundColor: d.bridgeHex }}
+                              />
+                              <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                                {language === 'vi' ? d.nameVi : d.nameEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* 4. Strap / Bracelet */}
-                  <div>
-                    <p className="font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[var(--muted)]">
-                      {copy.configStrap}
-                    </p>
-                    <div className="mt-1 grid grid-cols-2 gap-1.5">
-                      {STRAP_OPTIONS.map((s) => {
-                        const active = config.strapId === s.id;
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => setConfig((prev) => ({ ...prev, strapId: s.id }))}
-                            className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                              active
-                                ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
-                                : 'border-[var(--border)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
-                            }`}
-                          >
-                            <span
-                              className="h-3 w-3 shrink-0 rounded-sm border border-white/20"
-                              style={{ backgroundColor: s.hex }}
-                            />
-                            <span className="truncate text-[11px] font-medium text-[var(--ink)]">
-                              {language === 'vi' ? s.nameVi : s.nameEn}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    {/* 4. Strap / Bracelet */}
+                    <div>
+                      <p className="font-mono-tech text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[var(--muted)]">
+                        {copy.configStrap}
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {STRAP_OPTIONS.map((s) => {
+                          const active = config.strapId === s.id;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => setConfig((prev) => ({ ...prev, strapId: s.id }))}
+                              className={`flex items-center gap-2 rounded-[2px] border px-2.5 py-2 text-left transition ${
+                                active
+                                  ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
+                                  : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <span
+                                className="h-3 w-3 shrink-0 rounded-[1px] border border-[var(--border-strong)]"
+                                style={{ backgroundColor: s.hex }}
+                              />
+                              <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                                {language === 'vi' ? s.nameVi : s.nameEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* 5. Live 3D Caseback Laser Engraving + Serial */}
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="engraving-input"
-                        className="font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[var(--muted)]"
-                      >
-                        {copy.configEngraving}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectCamera('caseback')}
-                        className="font-mono-tech text-[10px] font-semibold text-[var(--gold)] hover:underline"
-                      >
-                        {copy.engravingInspect} &rarr;
-                      </button>
-                    </div>
-                    <input
-                      id="engraving-input"
-                      data-testid="engraving-input"
-                      type="text"
-                      maxLength={ENGRAVING_MAX_LEN}
-                      value={config.engraving}
-                      placeholder={copy.engravingPlaceholder}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          engraving: sanitizeEngraving(e.target.value),
-                        }))
-                      }
-                      className="mt-1 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 font-mono-tech text-xs font-semibold tracking-wider text-[var(--ink)] uppercase outline-none focus:border-[var(--gold)]"
-                    />
-                    <div className="mt-1.5 flex items-center justify-between font-mono-tech text-[10px] text-[var(--muted)]">
-                      <span>
-                        {copy.serialLabel}: <strong className="text-[var(--ink)]">{config.serialNumber}</strong>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
+                    {/* 5. Live 3D Caseback Laser Engraving Plate */}
+                    <div className="rounded-[2px] border border-[var(--border)] bg-[var(--bg-subtle)] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="engraving-input"
+                          className="font-mono-tech text-[9.5px] font-semibold tracking-[0.16em] uppercase text-[var(--muted)]"
+                        >
+                          {copy.configEngraving}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCamera('caseback')}
+                          className="font-mono-tech text-[10px] font-semibold text-[var(--gold-text)] hover:underline"
+                        >
+                          {copy.engravingInspect} &rarr;
+                        </button>
+                      </div>
+                      <input
+                        id="engraving-input"
+                        data-testid="engraving-input"
+                        type="text"
+                        maxLength={ENGRAVING_MAX_LEN}
+                        value={config.engraving}
+                        placeholder={copy.engravingPlaceholder}
+                        onChange={(e) =>
                           setConfig((prev) => ({
                             ...prev,
-                            serialNumber: generateSerialNumber(),
+                            engraving: sanitizeEngraving(e.target.value),
                           }))
                         }
-                        className="text-[var(--gold)] hover:underline"
-                      >
-                        {copy.regenerateSerial}
-                      </button>
+                        className="mt-1.5 w-full rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 font-mono-tech text-xs font-semibold tracking-wider text-[var(--ink)] uppercase outline-none focus:border-[var(--gold)]"
+                      />
+                      <div className="mt-2 flex items-center justify-between font-mono-tech text-[10px] text-[var(--muted)]">
+                        <span>
+                          {copy.serialLabel}: <strong className="text-[var(--ink)]">{config.serialNumber}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfig((prev) => ({
+                              ...prev,
+                              serialNumber: generateSerialNumber(),
+                            }))
+                          }
+                          className="font-semibold text-[var(--gold-text)] hover:underline"
+                        >
+                          {copy.regenerateSerial}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Primary Boutique CTAs */}
-                <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+                {/* Primary Boutique Acquisition CTAs */}
+                <div className="space-y-2 border-t border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-3">
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       data-testid="save-vault-btn"
                       onClick={handleSaveToVault}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-2 font-mono-tech text-[11px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-2 font-mono-tech text-[10.5px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold-text)]"
                     >
-                      <VaultIcon className="h-3.5 w-3.5" />
+                      <VaultIcon className="h-3.5 w-3.5 text-[var(--gold)]" />
                       <span>{vaultSavedToast ? copy.savedNotice : copy.saveToVault}</span>
                     </button>
 
@@ -767,9 +853,9 @@ export function App() {
                       type="button"
                       data-testid="open-cert-btn"
                       onClick={() => setCertModalOpen(true)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-2 font-mono-tech text-[11px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold)]"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-2 font-mono-tech text-[10.5px] font-semibold text-[var(--ink)] transition hover:border-[var(--gold)] hover:text-[var(--gold-text)]"
                     >
-                      <DocumentIcon className="h-3.5 w-3.5" />
+                      <DocumentIcon className="h-3.5 w-3.5 text-[var(--gold)]" />
                       <span>{copy.openCertificate}</span>
                     </button>
                   </div>
@@ -778,13 +864,13 @@ export function App() {
                     type="button"
                     data-testid="open-checkout-btn"
                     onClick={() => setCheckoutModalOpen(true)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--gold)] px-4 py-2.5 font-mono-tech text-xs font-bold tracking-wider text-[#08090c] uppercase shadow-lg transition hover:bg-[var(--gold-bright)]"
+                    className="flex w-full items-center justify-center gap-2 rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-4 py-3 font-mono-tech text-[11px] font-semibold tracking-[0.16em] text-[#f7f3eb] uppercase shadow-md transition hover:bg-[#143d2e]"
                   >
-                    <QrIcon className="h-4 w-4" />
+                    <QrIcon className="h-4 w-4 text-[#d8b263]" />
                     <span>{copy.acquireVietQr}</span>
                   </button>
 
-                  <p className="text-center font-mono-tech text-[10px] text-[var(--muted)]">
+                  <p className="pt-0.5 text-center font-mono-tech text-[9.5px] tracking-wide text-[var(--muted)]">
                     {copy.enterpriseLicenseTag}
                   </p>
                 </div>
@@ -822,16 +908,20 @@ export function App() {
         />
       </main>
 
-      {/* Footer */}
-      <footer className="no-print border-t border-[var(--border)] bg-[var(--bg)] py-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
-          <div className="flex items-center gap-2">
-            <CrestIcon className="h-6 w-6 text-[var(--gold)]" />
-            <span className="font-serif-luxury text-lg font-semibold tracking-widest text-[var(--ink)]">
-              CHRONOS GENÈVE
-            </span>
+      {/* Geneva Racing Emerald Haute Horlogerie Maison Footer */}
+      <footer className="no-print border-t-2 border-[#b58931]/80 bg-[#0d2b20] py-12 text-[#f7f3eb]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-4 px-4 text-center sm:px-6 lg:px-8">
+          <div className="flex items-center gap-4">
+            <span className="h-px w-12 bg-gradient-to-r from-transparent to-[#b58931]" aria-hidden="true" />
+            <CrestIcon className="h-7 w-7 text-[#d8b263]" />
+            <span className="h-px w-12 bg-gradient-to-l from-transparent to-[#b58931]" aria-hidden="true" />
           </div>
-          <p className="font-mono-tech text-[11px] text-[var(--muted)]">{copy.footerTagline}</p>
+          <span className="font-serif-luxury text-2xl font-semibold tracking-[0.26em] text-[#fffdf9]">
+            CHRONOS GENÈVE
+          </span>
+          <p className="max-w-2xl font-mono-tech text-[10.5px] leading-relaxed tracking-wider text-[#cfc6b4]">
+            {copy.footerTagline}
+          </p>
         </div>
       </footer>
 
