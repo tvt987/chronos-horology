@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg: #08090c;
+  --bg-subtle: #0e1016;
+  --surface: #12151e;
+  --surface-elevated: #181c28;
+  --surface-hover: #202536;
+  --border: #252b3b;
+  --border-strong: #374058;
+  --ink: #f5f2eb;
+  --ink-secondary: #c9c3b6;
+  --muted: #8b92a3;
+  --gold: #d4a373;
+  --gold-bright: #e8be8f;
+  --gold-soft: rgba(212, 163, 115, 0.14);
+  --ruby: #e11d48;
+  --ruby-soft: rgba(225, 29, 72, 0.14);
+  --lume: #22d3ee;
+  --lume-soft: rgba(34, 211, 238, 0.14);
+  --emerald: #10b981;
+  --stage-top: #161925;
+  --stage-bottom: #06070a;
+  --grid-line: rgba(212, 163, 115, 0.06);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f6f3ec;
+  --bg-subtle: #ede8dc;
+  --surface: #ffffff;
+  --surface-elevated: #faf8f3;
+  --surface-hover: #f2ede2;
+  --border: #dfd8ca;
+  --border-strong: #c4baa6;
+  --ink: #15120f;
+  --ink-secondary: #3f3831;
+  --muted: #6b6359;
+  --gold: #9a6b35;
+  --gold-bright: #7d5424;
+  --gold-soft: rgba(154, 107, 53, 0.11);
+  --ruby: #be123c;
+  --ruby-soft: rgba(190, 18, 60, 0.1);
+  --lume: #0284c7;
+  --lume-soft: rgba(2, 132, 199, 0.1);
+  --emerald: #059669;
+  --stage-top: #e8e2d5;
+  --stage-bottom: #d5cdbd;
+  --grid-line: rgba(120, 96, 62, 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: clip;
+  background-color: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-serif-luxury {
+  font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.vitrine-stage {
+  background: radial-gradient(
+    ellipse 74% 66% at 50% 44%,
+    var(--stage-top) 0%,
+    var(--stage-bottom) 100%
+  );
+}
+
+.vitrine-stage-lume {
+  background: radial-gradient(
+    ellipse 70% 62% at 50% 46%,
+    #071422 0%,
+    #020408 100%
+  );
+}
+
+/* Precision horology slider */
+input[type="range"].horology-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].horology-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--gold);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+input[type="range"].horology-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  background: var(--gold-bright);
+}
+
+input[type="range"].horology-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--gold);
+  transition: transform 0.15s ease;
+}
+
+@keyframes pulse-beat {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.beat-dot {
+  animation: pulse-beat 0.25s ease-in-out infinite;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #141210 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-certificate-sheet {
+    position: static !important;
+    inset: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #141210 !important;
+  }
+}

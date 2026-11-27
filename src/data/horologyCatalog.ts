@@ -1,0 +1,280 @@
+import type {
+  CalibreSpec,
+  CaseMetalOption,
+  DialFinishOption,
+  StrapOption,
+  WatchConfiguration,
+} from '../types/horology';
+
+export const USD_EXCHANGE_RATE = 25300;
+export const ENTERPRISE_LICENSE_VND = 26_900_000;
+export const COLLECTOR_DEPOSIT_VND = 50_000_000;
+
+export const VIETQR_ACCOUNT = {
+  bankName: 'MBBank (Military Commercial Joint Stock Bank)',
+  bankShort: 'MBBank',
+  bankBin: '970422',
+  accountNumber: '0325456574',
+  accountHolder: 'TRUONG VAN TINH',
+} as const;
+
+export const CALIBRES: CalibreSpec[] = [
+  {
+    id: 't01',
+    code: 'CAL. CHR-T01',
+    name: 'Chronos Tourbillon T-01',
+    subtitleEn: '60-Second Flying Tourbillon • Skeleton Chronograph',
+    subtitleVi: 'Tourbillon Bay 60 Giây • Bấm Giờ Lộ Cơ',
+    basePriceVnd: 2_480_000_000,
+    frequencyVph: 28800,
+    frequencyHz: 4.0,
+    powerReserveHours: 72,
+    jewels: 42,
+    components: 312,
+    diameterMm: 41.0,
+    thicknessMm: 10.8,
+    waterResistanceM: 50,
+    escapementTypeEn: 'Free-Sprung Swiss Lever • Breguet Overcoil',
+    escapementTypeVi: 'Bộ Thoát Đòn Bẩy Thụy Sĩ • Dây Tóc Breguet',
+    hasTourbillon: true,
+    hasSplitChronograph: false,
+    hasPerpetualCalendar: false,
+    nominalTorqueNmm: 8.6,
+    nominalAmplitudeDeg: 298,
+    baseRateSecPerDay: 1.1,
+    baseBeatErrorMs: 0.1,
+  },
+  {
+    id: 'rattrapante',
+    code: 'CAL. CHR-R02',
+    name: 'Chronos Split-Seconds Rattrapante',
+    subtitleEn: 'High-Beat 5Hz Double Column-Wheel Rattrapante Tourbillon',
+    subtitleVi: 'Bấm Giờ Kép Rattrapante 5Hz • Hai Bánh Xe Cột',
+    basePriceVnd: 3_150_000_000,
+    frequencyVph: 36000,
+    frequencyHz: 5.0,
+    powerReserveHours: 65,
+    jewels: 48,
+    components: 396,
+    diameterMm: 42.0,
+    thicknessMm: 11.9,
+    waterResistanceM: 50,
+    escapementTypeEn: 'High-Beat 5Hz Silicon Anchor • Twin Column Wheel',
+    escapementTypeVi: 'Neo Silicon Tần Số Cao 5Hz • Bánh Xe Cột Kép',
+    hasTourbillon: true,
+    hasSplitChronograph: true,
+    hasPerpetualCalendar: false,
+    nominalTorqueNmm: 9.4,
+    nominalAmplitudeDeg: 292,
+    baseRateSecPerDay: 0.7,
+    baseBeatErrorMs: 0.1,
+  },
+  {
+    id: 'perpetual',
+    code: 'CAL. CHR-P03',
+    name: 'Chronos Perpetual Skeleton',
+    subtitleEn: 'Grand Complication Openworked Perpetual Calendar Tourbillon',
+    subtitleVi: 'Siêu Phức Hợp Lịch Vạn Niên Lộ Cơ Tourbillon',
+    basePriceVnd: 3_690_000_000,
+    frequencyVph: 28800,
+    frequencyHz: 4.0,
+    powerReserveHours: 80,
+    jewels: 51,
+    components: 448,
+    diameterMm: 41.5,
+    thicknessMm: 11.4,
+    waterResistanceM: 30,
+    escapementTypeEn: 'Twin-Barrel Flying Tourbillon • Leap-Year Cam',
+    escapementTypeVi: 'Tourbillon Hai Ổ Cót • Cam Năm Nhuận Vạn Niên',
+    hasTourbillon: true,
+    hasSplitChronograph: false,
+    hasPerpetualCalendar: true,
+    nominalTorqueNmm: 10.2,
+    nominalAmplitudeDeg: 304,
+    baseRateSecPerDay: 0.9,
+    baseBeatErrorMs: 0.1,
+  },
+];
+
+export const CASE_METALS: CaseMetalOption[] = [
+  {
+    id: 'rose-gold',
+    nameEn: '18K Rose Gold (5N)',
+    nameVi: 'Vàng Hồng 18K (5N)',
+    alloySpec: 'Au750 / Cu205 / Ag45 Hand-Chamfered',
+    priceDeltaVnd: 0,
+    hex: '#d9a17a',
+    bezelHex: '#e2ae88',
+    metalness: 0.95,
+    roughness: 0.2,
+    clearcoat: 0.45,
+  },
+  {
+    id: 'titanium',
+    nameEn: 'Grade-5 Brushed Titanium',
+    nameVi: 'Titanium Cấp 5 Chải Xước',
+    alloySpec: 'Ti-6Al-4V Micro-Blasted & Satin',
+    priceDeltaVnd: -120_000_000,
+    hex: '#9ba5b1',
+    bezelHex: '#aeb7c2',
+    metalness: 0.9,
+    roughness: 0.28,
+    clearcoat: 0.25,
+  },
+  {
+    id: 'forged-carbon',
+    nameEn: 'Forged Carbon NTPT',
+    nameVi: 'Carbon Rèn NTPT',
+    alloySpec: '600-Ply Thin-Ply Forged Composite',
+    priceDeltaVnd: 180_000_000,
+    hex: '#22262f',
+    bezelHex: '#2b313d',
+    metalness: 0.3,
+    roughness: 0.42,
+    clearcoat: 0.72,
+    isForgedCarbon: true,
+  },
+  {
+    id: 'platinum',
+    nameEn: 'Platinum 950',
+    nameVi: 'Bạch Kim 950',
+    alloySpec: 'Pt950 / Ru50 Mirror Anglage',
+    priceDeltaVnd: 460_000_000,
+    hex: '#dfe5ed',
+    bezelHex: '#eef2f7',
+    metalness: 0.98,
+    roughness: 0.14,
+    clearcoat: 0.6,
+  },
+];
+
+export const DIAL_FINISHES: DialFinishOption[] = [
+  {
+    id: 'obsidian',
+    nameEn: 'Obsidian Openworked',
+    nameVi: 'Lộ Cơ Obsidian Đen Tuyền',
+    finishNoteEn: 'Black NAC skeleton bridges • Rose gold indices',
+    finishNoteVi: 'Cầu máy NAC đen • Cọc số vàng hồng',
+    priceDeltaVnd: 0,
+    bridgeHex: '#1b1f29',
+    plateHex: '#0f1218',
+    accentHex: '#d4a373',
+    lumeHex: '#22d3ee',
+    bluedScrews: false,
+  },
+  {
+    id: 'geneva',
+    nameEn: 'Côtes de Genève Ruthenium',
+    nameVi: 'Vân Geneva Ruthenium',
+    finishNoteEn: 'Hand-striped ruthenium bridges • Heat-blued screws',
+    finishNoteVi: 'Vân Côtes de Genève thủ công • Ốc nung xanh',
+    priceDeltaVnd: 65_000_000,
+    bridgeHex: '#4f5766',
+    plateHex: '#292e38',
+    accentHex: '#e2e8f0',
+    lumeHex: '#34d399',
+    bluedScrews: true,
+  },
+  {
+    id: 'midnight',
+    nameEn: 'Guilloché Midnight Blue',
+    nameVi: 'Guilloché Xanh Đêm Geneva',
+    finishNoteEn: 'CVD sapphire-blue bridges • Rhodium markers',
+    finishNoteVi: 'Cầu máy xanh sapphire CVD • Cọc số Rhodium',
+    priceDeltaVnd: 85_000_000,
+    bridgeHex: '#162844',
+    plateHex: '#0c182c',
+    accentHex: '#93c5fd',
+    lumeHex: '#38bdf8',
+    bluedScrews: true,
+  },
+  {
+    id: 'champagne',
+    nameEn: 'Champagne Gold Skeleton',
+    nameVi: 'Lộ Cơ Vàng Champagne',
+    finishNoteEn: 'Sunray gilt bridges • Synthetic ruby highlights',
+    finishNoteVi: 'Cầu máy mạ vàng chải tia • Chân kính ruby nổi',
+    priceDeltaVnd: 110_000_000,
+    bridgeHex: '#7d6346',
+    plateHex: '#261e16',
+    accentHex: '#f0cc96',
+    lumeHex: '#2dd4bf',
+    bluedScrews: false,
+  },
+];
+
+export const STRAP_OPTIONS: StrapOption[] = [
+  {
+    id: 'alligator',
+    nameEn: 'Hand-Stitched Alligator',
+    nameVi: 'Da Cá Sấu Khâu Tay',
+    materialNoteEn: 'Matte Mississippiensis alligator • 18K folding clasp',
+    materialNoteVi: 'Da cá sấu mờ thủ công • Khóa gập cao cấp',
+    priceDeltaVnd: 0,
+    hex: '#1c1816',
+    stitchHex: '#b88b5a',
+    claspType: 'deployant',
+    style: 'alligator',
+  },
+  {
+    id: 'fkm-rubber',
+    nameEn: 'FKM Racing Rubber',
+    nameVi: 'Cao Su Thể Thao FKM',
+    materialNoteEn: 'Vulcanized fluoroelastomer • Vented ergonomic ribs',
+    materialNoteVi: 'Fluoroelastomer lưu hóa • Rãnh thoáng khí thể thao',
+    priceDeltaVnd: -25_000_000,
+    hex: '#181b21',
+    stitchHex: '#e11d48',
+    claspType: 'folding',
+    style: 'rubber',
+  },
+  {
+    id: 'ti-bracelet',
+    nameEn: 'Brushed Titanium Bracelet',
+    nameVi: 'Dây Kim Loại Titanium Chải Xước',
+    materialNoteEn: 'Integrated H-link articulated metal bracelet',
+    materialNoteVi: 'Dây kim loại mắt H nguyên khối khớp động',
+    priceDeltaVnd: 145_000_000,
+    hex: '#9aa4b0',
+    stitchHex: '#cbd5e1',
+    claspType: 'folding',
+    style: 'bracelet',
+  },
+  {
+    id: 'alcantara',
+    nameEn: 'Midnight Alcantara',
+    nameVi: 'Da Lộn Alcantara Đêm',
+    materialNoteEn: 'Italian micro-suede • Hand-waxed gold stitching',
+    materialNoteVi: 'Da lộn Ý cao cấp • Đường chỉ sáp ánh kim',
+    priceDeltaVnd: 35_000_000,
+    hex: '#1b2030',
+    stitchHex: '#d4a373',
+    claspType: 'deployant',
+    style: 'alcantara',
+  },
+];
+
+export const DEFAULT_WATCH_CONFIG: WatchConfiguration = {
+  calibreId: 't01',
+  caseMetalId: 'rose-gold',
+  dialFinishId: 'obsidian',
+  strapId: 'alligator',
+  engraving: 'MAISON CHRONOS 2026',
+  serialNumber: 'CHR-2026-0088',
+};
+
+export function getCalibreById(id: WatchConfiguration['calibreId']): CalibreSpec {
+  return CALIBRES.find((c) => c.id === id) ?? CALIBRES[0];
+}
+
+export function getCaseMetalById(id: WatchConfiguration['caseMetalId']): CaseMetalOption {
+  return CASE_METALS.find((m) => m.id === id) ?? CASE_METALS[0];
+}
+
+export function getDialFinishById(id: WatchConfiguration['dialFinishId']): DialFinishOption {
+  return DIAL_FINISHES.find((d) => d.id === id) ?? DIAL_FINISHES[0];
+}
+
+export function getStrapById(id: WatchConfiguration['strapId']): StrapOption {
+  return STRAP_OPTIONS.find((s) => s.id === id) ?? STRAP_OPTIONS[0];
+}
