@@ -266,3 +266,5 @@ export function CheckoutModal({
     </div>
   );
 }
+
+export default CheckoutModal;

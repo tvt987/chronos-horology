@@ -188,3 +188,60 @@ export interface PriceBreakdown {
   collectorDepositVnd: number;
   enterpriseLicenseVnd: number;
 }
+
+export type TimegrapherPosition = 'DU' | 'CD' | 'H6';
+
+export interface TimegrapherInput {
+  calibreId: CalibreId;
+  regulatorOffsetSecPerDay: number;
+  beatErrorMs: number;
+  liftAngleDeg: number;
+  position: TimegrapherPosition;
+  powerReserveHours: number;
+  temperatureC: ThermalChamberC;
+}
+
+export interface TimegrapherReading {
+  calibreCode: string;
+  position: TimegrapherPosition;
+  positionLabelEn: string;
+  positionLabelVi: string;
+  frequencyVph: number;
+  frequencyHz: number;
+  beatPeriodMs: number;
+  regulatorOffsetSecPerDay: number;
+  effectiveRateSecPerDay: number;
+  amplitudeDeg: number;
+  beatErrorMs: number;
+  liftAngleDeg: number;
+  slopePxPerSec: number;
+  lineSeparationPx: number;
+  coscRatePass: boolean;
+  coscAmplitudePass: boolean;
+  coscBeatErrorPass: boolean;
+  coscPass: boolean;
+  gradeLabel: 'GENEVA SEAL MASTER' | 'COSC CHRONOMETER' | 'NEEDS REGULATION';
+}
+
+export interface TimegrapherTraceSample {
+  index: number;
+  xNorm: number;
+  tickYNorm: number;
+  tockYNorm: number;
+  jitterNorm: number;
+}
+
+export interface CalibreAnatomyLayer {
+  layerNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  code: string;
+  nameEn: string;
+  nameVi: string;
+  shortLabelEn: string;
+  shortLabelVi: string;
+  explodeTarget: number;
+  hallmarkFinishEn: string;
+  hallmarkFinishVi: string;
+  metallurgyEn: string;
+  metallurgyVi: string;
+  toleranceSpec: string;
+}

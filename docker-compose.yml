@@ -1,0 +1,76 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: chronos-web
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - chronos-net
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: chronos-vault-api
+    ports:
+      - "5088:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      CHRONOS_HMAC_SECRET: ${CHRONOS_HMAC_SECRET:-CHRONOS-GENEVE-VAULT-DOCKER-KEY-2026-SHA256}
+      ConnectionStrings__VaultPostgres: Host=postgres;Port=5432;Database=chronos_vault;Username=chronos;Password=${POSTGRES_PASSWORD:-chronos_vault_2026}
+      ConnectionStrings__VaultRedis: redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - chronos-net
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: chronos-postgres
+    environment:
+      POSTGRES_DB: chronos_vault
+      POSTGRES_USER: chronos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chronos_vault_2026}
+    volumes:
+      - chronos_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronos -d chronos_vault"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chronos-net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: chronos-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - chronos_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chronos-net
+    restart: unless-stopped
+
+volumes:
+  chronos_pg_data:
+  chronos_redis_data:
+
+networks:
+  chronos-net:
+    driver: bridge

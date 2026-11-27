@@ -33,6 +33,7 @@ interface TourbillonStage3DProps {
   pusherTopPulseCount: number;
   pusherBottomPulseCount: number;
   theme: ThemeMode;
+  focusedLayer?: number | null;
 }
 
 interface CameraTargetState {
@@ -235,6 +236,7 @@ export function TourbillonStage3D({
   pusherTopPulseCount,
   pusherBottomPulseCount,
   theme,
+  focusedLayer = null,
 }: TourbillonStage3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
@@ -249,6 +251,7 @@ export function TourbillonStage3D({
     powerReserveHours,
     chronoElapsedMs,
     theme,
+    focusedLayer,
   });
   livePropsRef.current = {
     config,
@@ -259,6 +262,7 @@ export function TourbillonStage3D({
     powerReserveHours,
     chronoElapsedMs,
     theme,
+    focusedLayer,
   };
 
   // Tactile mechanical pulse animation states
@@ -1594,8 +1598,20 @@ export function TourbillonStage3D({
       layer0Case.position.z = -1.52 * smoothExplode;
 
       // Exploded alignment technical rings fade in when separated
-      guideRingMat.opacity = smoothExplode > 0.05 ? Math.min(0.28, smoothExplode * 0.34) : 0;
-      guideRings[0].position.z = layer6Sapphire.position.z + 0.32;
+      guideRingMat.opacity = smoothExplode > 0.05 ? Math.min(0.32, smoothExplode * 0.36) : 0;
+      const layerZPositions = [
+        layer0Case.position.z - 0.08,
+        layer1GearTrain.position.z,
+        layer2Tourbillon.position.z,
+        layer3SkeletonDial.position.z,
+        layer4Hands.position.z + 0.08,
+        layer5Bezel.position.z + 0.06,
+        layer6Sapphire.position.z + 0.24,
+      ];
+      guideRings[0].position.z =
+        props.focusedLayer && props.focusedLayer >= 1 && props.focusedLayer <= 7
+          ? layerZPositions[props.focusedLayer - 1]
+          : layer6Sapphire.position.z + 0.32;
       guideRings[1].position.z = layer4Hands.position.z + 0.16;
       guideRings[2].position.z = layer1GearTrain.position.z - 0.04;
       guideRings[3].position.z = layer0Case.position.z - 0.12;
@@ -1675,3 +1691,5 @@ export function TourbillonStage3D({
     />
   );
 }
+
+export default TourbillonStage3D;

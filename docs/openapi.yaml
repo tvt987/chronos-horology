@@ -1,0 +1,442 @@
+openapi: 3.1.0
+info:
+  title: Chronos Horology — Geneva Collector Vault & Cryptography API
+  version: 2.0.0
+  summary: .NET 10 Minimal API for Bespoke Commission Valuation, ISO 3159 COSC Timegrapher Lab & HMAC-SHA256 Digital Authenticity Passports
+  description: |
+    Authoritative backend API powering **Chronos Horology 3D v2.0**.
+    Provides deterministic bespoke haute horlogerie commission valuation, ISO 3159 6-position COSC chronometer & Witschi acoustic timegrapher telemetry, and tamper-evident HMAC-SHA256 Digital Authenticity Passport issuance and constant-time verification.
+  contact:
+    name: Truong Van Tinh (TVT Studio)
+    url: https://github.com/tvt987/chronos-horology
+    email: tinhkun102@gmail.com
+servers:
+  - url: http://localhost:5088
+    description: Local .NET 10 VaultApi (Docker / Kestrel)
+  - url: http://localhost:8080
+    description: Nginx Reverse-Proxy Gateway (Docker Compose)
+
+tags:
+  - name: System
+    description: Liveness, runtime diagnostics, and ledger telemetry
+  - name: Commissions
+    description: Bespoke Geneva atelier valuation and configuration quoting
+  - name: Passports
+    description: Tamper-evident HMAC-SHA256 Digital Authenticity Passport issuance & verification
+  - name: Lab
+    description: ISO 3159 COSC 6-position chronometry & Witschi acoustic timegrapher physics
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: GetHealth
+      summary: Service health check and runtime status
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/commissions/quote:
+    post:
+      tags: [Commissions]
+      operationId: CreateCommissionQuote
+      summary: Compute bespoke haute horlogerie commission valuation
+      description: Calculates VND/USD valuation across manufacture calibre, case metal, skeleton dial finish, articulated strap, and optional laser engraving (capped at 24 sanitized ASCII characters).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommissionQuoteRequest"
+            example:
+              calibreId: t01
+              caseMetalId: rose-gold
+              dialFinishId: geneva
+              strapId: alligator
+              engraving: MAISON CHRONOS 2026
+      responses:
+        "200":
+          description: Commission valuation calculated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionQuoteResponse"
+        "400":
+          description: Unknown calibre, metal, dial, or strap identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorResponse"
+
+  /api/v1/passports/issue:
+    post:
+      tags: [Passports]
+      operationId: IssueAuthenticityPassport
+      summary: Issue a cryptographically signed HMAC-SHA256 Authenticity Passport
+      description: Generates a unique CHR-2026 allocation serial, runs bespoke valuation and ISO 3159 COSC audit, computes canonical SHA-256 digest, signs with HMAC-SHA256, and records the passport in the vault ledger.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PassportIssueRequest"
+            example:
+              calibreId: perpetual
+              caseMetalId: platinum
+              dialFinishId: midnight
+              strapId: ti-bracelet
+              engraving: GENEVE PIECE 01
+              requestedSerialNumber: CHR-2026-8801
+              powerReserveHours: 68
+              temperatureC: 23
+      responses:
+        "201":
+          description: Signed Authenticity Passport created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticityPassport"
+        "400":
+          description: Validation error (invalid calibre/metal or serial pattern)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorResponse"
+
+  /api/v1/passports/verify:
+    post:
+      tags: [Passports]
+      operationId: VerifyAuthenticityPassport
+      summary: Verify an Authenticity Passport via constant-time HMAC-SHA256 comparison
+      description: Reconstructs the canonical passport payload and performs timing-attack resistant verification (`CryptographicOperations.FixedTimeEquals`) to detect any tampered serial number, valuation, COSC flag, engraving, or forged signature.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PassportVerifyRequest"
+      responses:
+        "200":
+          description: Cryptographic verification outcome (`valid: true` for authentic, `valid: false` for tampered/forged)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PassportVerifyResponse"
+
+  /api/v1/lab/timegrapher:
+    post:
+      tags: [Lab]
+      operationId: EvaluateTimegrapherLab
+      summary: Evaluate Witschi acoustic timegrapher telemetry & ISO 3159 COSC grading
+      description: Evaluates effective daily rate, balance amplitude, trace slope, tick/tock separation, ISO 3159 Pass/Fail flags, and full 6-position gravitational COSC audit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimegrapherLabRequest"
+            example:
+              calibreId: t01
+              regulatorOffsetSecPerDay: 0.0
+              beatErrorMs: 0.1
+              liftAngleDeg: 52.0
+              position: DU
+              powerReserveHours: 64.0
+              temperatureC: 23
+      responses:
+        "200":
+          description: Timegrapher kinematics & COSC grading computed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimegrapherLabResponse"
+        "400":
+          description: Invalid calibre or testing position
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorResponse"
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, runtime, issuedPassports, timestampUtc]
+      properties:
+        status:
+          type: string
+          example: healthy
+        service:
+          type: string
+          example: chronos-vault-api
+        version:
+          type: string
+          example: 2.0.0
+        runtime:
+          type: string
+          example: .NET 10.0.12
+        issuedPassports:
+          type: integer
+          example: 14
+        timestampUtc:
+          type: string
+          format: date-time
+
+    ValidationErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: "Unknown calibreId 'foo'. Supported: t01, rattrapante, perpetual."
+
+    CommissionQuoteRequest:
+      type: object
+      required: [calibreId, caseMetalId, dialFinishId, strapId]
+      properties:
+        calibreId:
+          type: string
+          enum: [t01, rattrapante, perpetual]
+        caseMetalId:
+          type: string
+          enum: [rose-gold, titanium, forged-carbon, platinum]
+        dialFinishId:
+          type: string
+          enum: [obsidian, geneva, midnight, champagne]
+        strapId:
+          type: string
+          enum: [alligator, fkm-rubber, ti-bracelet, alcantara]
+        engraving:
+          type: ["string", "null"]
+          maxLength: 24
+
+    CommissionQuoteResponse:
+      type: object
+      required:
+        - calibreCode
+        - calibreName
+        - caseMetal
+        - dialFinish
+        - strap
+        - sanitizedEngraving
+        - baseVnd
+        - caseDeltaVnd
+        - dialDeltaVnd
+        - strapDeltaVnd
+        - engravingFeeVnd
+        - totalVnd
+        - totalUsd
+        - collectorDepositVnd
+        - enterpriseLicenseVnd
+        - quotedAtUtc
+      properties:
+        calibreCode: { type: string }
+        calibreName: { type: string }
+        caseMetal: { type: string }
+        dialFinish: { type: string }
+        strap: { type: string }
+        sanitizedEngraving: { type: string }
+        baseVnd: { type: integer, format: int64 }
+        caseDeltaVnd: { type: integer, format: int64 }
+        dialDeltaVnd: { type: integer, format: int64 }
+        strapDeltaVnd: { type: integer, format: int64 }
+        engravingFeeVnd: { type: integer, format: int64 }
+        totalVnd: { type: integer, format: int64 }
+        totalUsd: { type: integer, format: int64 }
+        collectorDepositVnd: { type: integer, format: int64 }
+        enterpriseLicenseVnd: { type: integer, format: int64 }
+        quotedAtUtc: { type: string, format: date-time }
+
+    PassportIssueRequest:
+      type: object
+      required: [calibreId, caseMetalId, dialFinishId, strapId]
+      properties:
+        calibreId: { type: string, enum: [t01, rattrapante, perpetual] }
+        caseMetalId: { type: string, enum: [rose-gold, titanium, forged-carbon, platinum] }
+        dialFinishId: { type: string, enum: [obsidian, geneva, midnight, champagne] }
+        strapId: { type: string, enum: [alligator, fkm-rubber, ti-bracelet, alcantara] }
+        engraving: { type: ["string", "null"], maxLength: 24 }
+        requestedSerialNumber:
+          type: ["string", "null"]
+          pattern: "^CHR-2026-[A-Z0-9]{4,8}$"
+        powerReserveHours: { type: number, minimum: 0, maximum: 80, default: 64.0 }
+        temperatureC: { type: integer, minimum: -10, maximum: 60, default: 23 }
+
+    AuthenticityPassport:
+      type: object
+      required:
+        - passportVersion
+        - serialNumber
+        - calibreId
+        - calibreCode
+        - caseMetalId
+        - dialFinishId
+        - strapId
+        - engraving
+        - coscCertified
+        - coscMeanDailyRate
+        - valuationVnd
+        - issuedAtUtc
+        - payloadDigestSha256
+        - hmacSha256Signature
+      properties:
+        passportVersion: { type: string, example: CHRONOS-PASSPORT-V2 }
+        serialNumber: { type: string, example: CHR-2026-8801 }
+        calibreId: { type: string }
+        calibreCode: { type: string }
+        caseMetalId: { type: string }
+        dialFinishId: { type: string }
+        strapId: { type: string }
+        engraving: { type: string }
+        coscCertified: { type: boolean }
+        coscMeanDailyRate: { type: number }
+        valuationVnd: { type: integer, format: int64 }
+        issuedAtUtc: { type: string, format: date-time }
+        payloadDigestSha256: { type: string, minLength: 64, maxLength: 64 }
+        hmacSha256Signature: { type: string, minLength: 64, maxLength: 64 }
+
+    PassportVerifyRequest:
+      type: object
+      required:
+        - serialNumber
+        - calibreId
+        - calibreCode
+        - caseMetalId
+        - dialFinishId
+        - strapId
+        - engraving
+        - coscCertified
+        - coscMeanDailyRate
+        - valuationVnd
+        - issuedAtUtc
+        - hmacSha256Signature
+      properties:
+        serialNumber: { type: string }
+        calibreId: { type: string }
+        calibreCode: { type: string }
+        caseMetalId: { type: string }
+        dialFinishId: { type: string }
+        strapId: { type: string }
+        engraving: { type: string }
+        coscCertified: { type: boolean }
+        coscMeanDailyRate: { type: number }
+        valuationVnd: { type: integer, format: int64 }
+        issuedAtUtc: { type: string, format: date-time }
+        hmacSha256Signature: { type: string }
+
+    PassportVerifyResponse:
+      type: object
+      required: [valid, status, reason, serialNumber, computedDigestSha256, recordedInVaultLedger, verifiedAtUtc]
+      properties:
+        valid: { type: boolean }
+        status: { type: string, enum: [AUTHENTIC, TAMPERED_OR_INVALID] }
+        reason: { type: string }
+        serialNumber: { type: string }
+        computedDigestSha256: { type: string }
+        recordedInVaultLedger: { type: boolean }
+        verifiedAtUtc: { type: string, format: date-time }
+
+    TimegrapherLabRequest:
+      type: object
+      required: [calibreId]
+      properties:
+        calibreId: { type: string, enum: [t01, rattrapante, perpetual] }
+        regulatorOffsetSecPerDay: { type: number, minimum: -15.0, maximum: 15.0, default: 0.0 }
+        beatErrorMs: { type: number, minimum: 0.0, maximum: 0.8, default: 0.1 }
+        liftAngleDeg: { type: number, minimum: 48.0, maximum: 55.0, default: 52.0 }
+        position: { type: string, enum: [DU, CD, H6], default: DU }
+        powerReserveHours: { type: number, minimum: 0, maximum: 80, default: 64.0 }
+        temperatureC: { type: integer, minimum: -10, maximum: 60, default: 23 }
+
+    CoscPositionAudit:
+      type: object
+      required: [positionId, label, orientation, rateSecPerDay, amplitudeDeg, beatErrorMs, withinTolerance]
+      properties:
+        positionId: { type: string, enum: [DU, DD, CD, CL, CU, CR] }
+        label: { type: string }
+        orientation: { type: string, enum: [horizontal, vertical] }
+        rateSecPerDay: { type: number }
+        amplitudeDeg: { type: number }
+        beatErrorMs: { type: number }
+        withinTolerance: { type: boolean }
+
+    CoscAuditSummary:
+      type: object
+      required:
+        - calibreCode
+        - temperatureC
+        - powerReserveHours
+        - powerReservePct
+        - meanDailyRate
+        - meanVariation
+        - greatestVariation
+        - verticalHorizontalDiff
+        - averageAmplitudeDeg
+        - beatErrorMs
+        - coscCertified
+        - positions
+      properties:
+        calibreCode: { type: string }
+        temperatureC: { type: integer }
+        powerReserveHours: { type: number }
+        powerReservePct: { type: number }
+        meanDailyRate: { type: number }
+        meanVariation: { type: number }
+        greatestVariation: { type: number }
+        verticalHorizontalDiff: { type: number }
+        averageAmplitudeDeg: { type: number }
+        beatErrorMs: { type: number }
+        coscCertified: { type: boolean }
+        positions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoscPositionAudit"
+
+    TimegrapherLabResponse:
+      type: object
+      required:
+        - calibreCode
+        - position
+        - frequencyVph
+        - frequencyHz
+        - beatPeriodMs
+        - regulatorOffsetSecPerDay
+        - effectiveRateSecPerDay
+        - amplitudeDeg
+        - beatErrorMs
+        - liftAngleDeg
+        - slopePxPerSec
+        - lineSeparationPx
+        - coscRatePass
+        - coscAmplitudePass
+        - coscBeatErrorPass
+        - coscPass
+        - gradeLabel
+        - sixPositionAudit
+      properties:
+        calibreCode: { type: string }
+        position: { type: string, enum: [DU, CD, H6] }
+        frequencyVph: { type: integer }
+        frequencyHz: { type: number }
+        beatPeriodMs: { type: number }
+        regulatorOffsetSecPerDay: { type: number }
+        effectiveRateSecPerDay: { type: number }
+        amplitudeDeg: { type: number }
+        beatErrorMs: { type: number }
+        liftAngleDeg: { type: number }
+        slopePxPerSec: { type: number }
+        lineSeparationPx: { type: number }
+        coscRatePass: { type: boolean }
+        coscAmplitudePass: { type: boolean }
+        coscBeatErrorPass: { type: boolean }
+        coscPass: { type: boolean }
+        gradeLabel: { type: string, enum: [GENEVA SEAL MASTER, COSC CHRONOMETER, NEEDS REGULATION] }
+        sixPositionAudit:
+          $ref: "#/components/schemas/CoscAuditSummary"

@@ -4,6 +4,7 @@ export interface I18nCopy {
   brandName: string;
   brandOrigin: string;
   navAtelier: string;
+  navTimegrapher: string;
   navChronometer: string;
   navVault: string;
   navSpecs: string;
@@ -94,6 +95,28 @@ export interface I18nCopy {
   confirmPaymentBtn: string;
   paymentConfirmedMsg: string;
   footerTagline: string;
+  anatomyTitle: string;
+  anatomyHallmark: string;
+  anatomyMetallurgy: string;
+  anatomyTolerance: string;
+  anatomyCollapse: string;
+  tgBadge: string;
+  tgTitle: string;
+  tgSubtitle: string;
+  tgRegulatorLabel: string;
+  tgBeatErrorLabel: string;
+  tgLiftAngleLabel: string;
+  tgPositionLabel: string;
+  tgResetRegulator: string;
+  tgRateReadout: string;
+  tgAmpReadout: string;
+  tgBeatErrReadout: string;
+  tgLiftReadout: string;
+  tgPassBadge: string;
+  tgFailBadge: string;
+  tgTraceLegendTick: string;
+  tgTraceLegendTock: string;
+  tgOscilloscopeLabel: string;
 }
 
 export const I18N: Record<Language, I18nCopy> = {
@@ -101,6 +124,7 @@ export const I18N: Record<Language, I18nCopy> = {
     brandName: 'CHRONOS',
     brandOrigin: 'GENÈVE • HAUTE HORLOGERIE',
     navAtelier: 'Atelier 3D',
+    navTimegrapher: 'Timegrapher',
     navChronometer: 'COSC Physics Lab',
     navVault: 'Collector Vault',
     navSpecs: 'Calibres',
@@ -202,12 +226,36 @@ export const I18N: Record<Language, I18nCopy> = {
     offlineQrLabel: 'EMVCo CRC-16 Verification QR',
     confirmPaymentBtn: 'Confirm Transfer Initiated',
     paymentConfirmedMsg: 'Transfer reference logged. Present your Serial Allocation & COSC Dossier for instant verification.',
-    footerTagline: 'CHRONOS HOROLOGY 3D • Engineered by TVT Studio • 100% Client-Side Three.js + Web Audio + ISO 3159 Horology Physics',
+    footerTagline: 'CHRONOS HOROLOGY 3D • Engineered by TVT Studio • Full-Stack Three.js + Witschi Timegrapher + .NET 10 Vault API',
+    anatomyTitle: '7-Layer Exploded Calibre Anatomy Inspector (Poincon de Geneve)',
+    anatomyHallmark: 'Geneva Seal Finish',
+    anatomyMetallurgy: 'Metallurgy & Jewels',
+    anatomyTolerance: 'Tolerance / Mass',
+    anatomyCollapse: 'Assemble Case',
+    tgBadge: 'WITSCHI ACOUSTIC CHRONOSCOPE • LIVE DOT-TRACE',
+    tgTitle: 'Watchmaker Acoustic Timegrapher Bench',
+    tgSubtitle:
+      'Calibrate the Breguet hairspring regulator index, balance beat error, and pallet lift angle while inspecting live upper/lower escapement dot-trace slopes against ISO 3159 COSC thresholds.',
+    tgRegulatorLabel: 'Hairspring Regulator Index',
+    tgBeatErrorLabel: 'Beat Error (Tick / Tock Split)',
+    tgLiftAngleLabel: 'Escapement Lift Angle',
+    tgPositionLabel: 'Testing Orientation',
+    tgResetRegulator: 'Factory Zero',
+    tgRateReadout: 'Instantaneous Rate',
+    tgAmpReadout: 'Balance Amplitude',
+    tgBeatErrReadout: 'Beat Error',
+    tgLiftReadout: 'Lift / Freq',
+    tgPassBadge: 'ISO 3159 COSC PASS (-4.0 / +6.0 s/d)',
+    tgFailBadge: 'ISO 3159 COSC FAIL — REGULATE HAIRSPRING',
+    tgTraceLegendTick: 'Upper Impulse (Tick)',
+    tgTraceLegendTock: 'Lower Impulse (Tock)',
+    tgOscilloscopeLabel: 'Swiss Lever 3-Peak Acoustic Signature (Unlock / Impulse / Drop)',
   },
   vi: {
     brandName: 'CHRONOS',
     brandOrigin: 'GENÈVE • CHẾ TÁC CƠ KHÍ ĐỈNH CAO',
     navAtelier: 'Xưởng 3D',
+    navTimegrapher: 'Máy Đo Nhịp',
     navChronometer: 'Phòng Lab COSC',
     navVault: 'Kho Sưu Tập',
     navSpecs: 'Bộ Máy',
@@ -309,6 +357,29 @@ export const I18N: Record<Language, I18nCopy> = {
     offlineQrLabel: 'Mã QR Xác Thực EMVCo CRC-16',
     confirmPaymentBtn: 'Xác Nhận Đã Chuyển Khoản',
     paymentConfirmedMsg: 'Đã ghi nhận mã tham chiếu giao dịch. Vui lòng giữ số Serial & Chứng Nhận COSC để đối soát.',
-    footerTagline: 'CHRONOS HOROLOGY 3D • Phát triển bởi TVT Studio • 100% Client-Side Three.js + Web Audio + Vật Lý Horology ISO 3159',
+    footerTagline: 'CHRONOS HOROLOGY 3D • Phát triển bởi TVT Studio • Full-Stack Three.js + Máy Đo Nhịp Witschi + .NET 10 Vault API',
+    anatomyTitle: 'Thanh Kiểm Định 7 Lớp Tách Bộ Máy (Poincon de Geneve)',
+    anatomyHallmark: 'Hoàn Thiện Chuẩn Geneva',
+    anatomyMetallurgy: 'Hợp Kim & Chân Kính',
+    anatomyTolerance: 'Dung Sai / Khối Lượng',
+    anatomyCollapse: 'Khép Vỏ Máy',
+    tgBadge: 'MÁY ĐO NHỊP ÂM HỌC WITSCHI • ĐỒ THỊ CHẤM THỜI GIAN THỰC',
+    tgTitle: 'Bàn Cân Chỉnh Đồng Hồ & Máy Đo Nhịp Âm Học Timegrapher',
+    tgSubtitle:
+      'Tinh chỉnh cần điều tốc dây tóc Breguet, sai lệch nhịp Beat Error và góc nâng Lift Angle để quan sát độ dốc đường chấm Tick/Tock đối chiếu trực tiếp chuẩn ISO 3159 COSC.',
+    tgRegulatorLabel: 'Cần Điều Tốc Dây Tóc (Regulator)',
+    tgBeatErrorLabel: 'Sai Lệch Nhịp Beat Error (Tick / Tock)',
+    tgLiftAngleLabel: 'Góc Nâng Ngựa (Lift Angle)',
+    tgPositionLabel: 'Tư Thế Kiểm Định',
+    tgResetRegulator: 'Về Chuẩn Xưởng',
+    tgRateReadout: 'Sai Số Tức Thời',
+    tgAmpReadout: 'Biên Độ Bánh Lắc',
+    tgBeatErrReadout: 'Lỗi Nhịp Beat Error',
+    tgLiftReadout: 'Góc Nâng / Tần Số',
+    tgPassBadge: 'ĐẠT CHUẨN ISO 3159 COSC (-4.0 / +6.0 s/d)',
+    tgFailBadge: 'KHÔNG ĐẠT COSC — CẦN CHỈNH DÂY TÓC',
+    tgTraceLegendTick: 'Xung Trên (Tick)',
+    tgTraceLegendTock: 'Xung Dưới (Tock)',
+    tgOscilloscopeLabel: 'Biên Dạng Âm Học 3 Đỉnh Bộ Thoát Thụy Sĩ (Mở / Đẩy / Rơi)',
   },
 };

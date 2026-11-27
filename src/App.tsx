@@ -1,8 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalibreSpecsSection } from './components/CalibreSpecsSection';
-import { CertificateModal } from './components/CertificateModal';
-import { CheckoutModal } from './components/CheckoutModal';
-import { ChronometerLab } from './components/ChronometerLab';
 import {
   CrestIcon,
   DocumentIcon,
@@ -46,7 +43,11 @@ import {
   recordChronographLap,
   windMainspring,
 } from './engines/horologyEngine';
-import { TourbillonStage3D } from './scene/TourbillonStage3D';
+import {
+  CALIBRE_ANATOMY_LAYERS,
+  getCalibreAnatomyLayer,
+  resolveLayerFromExplode,
+} from './engines/timegrapherEngine';
 import type {
   CameraPresetId,
   ChronographLap,
@@ -59,6 +60,13 @@ import type {
   WatchConfiguration,
 } from './types/horology';
 import { downloadTextFile } from './utils/fileExport';
+
+// Code-split heavy 3D WebGL stage, Witschi Timegrapher canvas, COSC Lab & modals
+const TourbillonStage3D = lazy(() => import('./scene/TourbillonStage3D'));
+const WatchmakerTimegrapher = lazy(() => import('./components/WatchmakerTimegrapher'));
+const ChronometerLab = lazy(() => import('./components/ChronometerLab'));
+const CertificateModal = lazy(() => import('./components/CertificateModal'));
+const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
 
 const CAMERA_ORDER: CameraPresetId[] = [
   'hero',
@@ -82,6 +90,7 @@ export function App() {
   // 3D Stage & Mechanical Simulation State
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('hero');
   const [explodeProgress, setExplodeProgress] = useState(0);
+  const [selectedAnatomyLayer, setSelectedAnatomyLayer] = useState<number>(3);
   const [lumeNight, setLumeNight] = useState(false);
   const [timeWarp, setTimeWarp] = useState<TimeWarpSpeed>(1);
   const [soundActive, setSoundActive] = useState(false);
@@ -172,12 +181,31 @@ export function App() {
 
   const handleExplodeChange = (val: number) => {
     setExplodeProgress(val);
+    if (val >= 0.15) {
+      setSelectedAnatomyLayer(resolveLayerFromExplode(val).layerNumber);
+    }
     if (val >= 0.2 && cameraPreset !== 'exploded') {
       setCameraPreset('exploded');
     } else if (val === 0 && cameraPreset === 'exploded') {
       setCameraPreset('hero');
     }
   };
+
+  const handleSelectAnatomyLayer = (layerNumber: number) => {
+    const layer = getCalibreAnatomyLayer(layerNumber);
+    setSelectedAnatomyLayer(layer.layerNumber);
+    setExplodeProgress(layer.explodeTarget);
+    setCameraPreset('exploded');
+  };
+
+  const handleTimegrapherBeatError = useCallback((ms: number) => {
+    escapementSynth.setBeatErrorMs(ms);
+  }, []);
+
+  const activeAnatomyLayer = useMemo(
+    () => getCalibreAnatomyLayer(selectedAnatomyLayer),
+    [selectedAnatomyLayer],
+  );
 
   const handleToggleLume = () => {
     setLumeNight((prev) => {
@@ -366,6 +394,10 @@ export function App() {
               {copy.navAtelier}
             </a>
             <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#timegrapher-bench" className="transition hover:text-[var(--gold-text)]">
+              {copy.navTimegrapher}
+            </a>
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
             <a href="#chronometer-lab" className="transition hover:text-[var(--gold-text)]">
               {copy.navChronometer}
             </a>
@@ -406,7 +438,7 @@ export function App() {
 
             <div className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
               {/* LEFT 8 COLUMNS: FRAMED VELVET-EMERALD 3D TOURBILLON DISPLAY PEDESTAL */}
-              <div className="flex flex-col gap-3 lg:col-span-8">
+              <div className="flex min-w-0 flex-col gap-3 lg:col-span-8">
                 {/* Deep Geneva Racing Emerald Pedestal Frame with 18K Champagne Gold Corner Ticks */}
                 <div className="vitrine-pedestal relative rounded-[3px] border border-[#b58931]/65 p-2.5 sm:p-3.5">
                   {/* Architectural 18K Champagne Gold Corner Ticks (TL, TR, BL, BR) */}
@@ -451,20 +483,32 @@ export function App() {
                       lumeNight ? 'vitrine-stage-lume' : 'vitrine-stage'
                     }`}
                   >
-                    {/* 3D WebGL Mechanical Tourbillon Canvas */}
-                    <TourbillonStage3D
-                      config={config}
-                      cameraPreset={cameraPreset}
-                      explodeProgress={explodeProgress}
-                      lumeNight={lumeNight}
-                      timeWarp={timeWarp}
-                      powerReserveHours={powerReserveHours}
-                      chronoElapsedMs={chronoElapsedMs}
-                      windPulseCount={windPulseCount}
-                      pusherTopPulseCount={pusherTopPulse}
-                      pusherBottomPulseCount={pusherBottomPulse}
-                      theme={theme}
-                    />
+                    {/* 3D WebGL Mechanical Tourbillon Canvas (Code-Split) */}
+                    <Suspense
+                      fallback={
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-[#d8b263]">
+                          <CrestIcon className="h-9 w-9 animate-pulse" />
+                          <span className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#cfc6b4]">
+                            CALIBRATING TOURBILLON STAGE...
+                          </span>
+                        </div>
+                      }
+                    >
+                      <TourbillonStage3D
+                        config={config}
+                        cameraPreset={cameraPreset}
+                        explodeProgress={explodeProgress}
+                        lumeNight={lumeNight}
+                        timeWarp={timeWarp}
+                        powerReserveHours={powerReserveHours}
+                        chronoElapsedMs={chronoElapsedMs}
+                        windPulseCount={windPulseCount}
+                        pusherTopPulseCount={pusherTopPulse}
+                        pusherBottomPulseCount={pusherBottomPulse}
+                        theme={theme}
+                        focusedLayer={explodeProgress > 0.05 ? selectedAnatomyLayer : null}
+                      />
+                    </Suspense>
 
                     {/* Top Brass & Emerald Instrument Plaque HUD */}
                     <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
@@ -620,10 +664,106 @@ export function App() {
                     );
                   })}
                 </div>
+
+                {/* Interactive 7-Layer Exploded Calibre Anatomy Inspector (Poincon de Geneve) */}
+                <div
+                  data-testid="calibre-anatomy-inspector"
+                  className="maison-folio rounded-[2px] border border-[var(--border)] border-t-2 border-t-[var(--gold)] bg-[var(--surface)] p-3 sm:p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+                    <div className="flex items-center gap-2">
+                      <LayersIcon className="h-3.5 w-3.5 text-[var(--gold)]" />
+                      <span className="font-mono-tech text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[var(--gold-text)]">
+                        {copy.anatomyTitle}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tech text-[10px] font-semibold text-[var(--muted)]">
+                        {Math.round(explodeProgress * 100)}%
+                      </span>
+                      {explodeProgress > 0 && (
+                        <button
+                          type="button"
+                          data-testid="anatomy-collapse-btn"
+                          onClick={() => handleExplodeChange(0)}
+                          className="rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-0.5 font-mono-tech text-[9.5px] font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)]"
+                        >
+                          {copy.anatomyCollapse}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Clickable 7 Calibre Anatomy Plates (01 Mainplate .. 07 Sapphire Crystal) */}
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
+                    {CALIBRE_ANATOMY_LAYERS.map((layer) => {
+                      const isFocused = selectedAnatomyLayer === layer.layerNumber;
+                      return (
+                        <button
+                          key={layer.layerNumber}
+                          type="button"
+                          data-testid={`anatomy-layer-${layer.layerNumber}`}
+                          onClick={() => handleSelectAnatomyLayer(layer.layerNumber)}
+                          className={`rounded-[2px] border px-2 py-1.5 text-left font-mono-tech text-[10px] transition ${
+                            isFocused
+                              ? 'border-[#b58931] bg-[#0d2b20] font-semibold text-[#f7f3eb]'
+                              : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:border-[var(--gold)]/70 hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          <span
+                            className={`block text-[9px] tracking-widest ${
+                              isFocused ? 'text-[#d8b263]' : 'text-[var(--gold-text)]'
+                            }`}
+                          >
+                            PLATE {layer.code}
+                          </span>
+                          <span className="block truncate">
+                            {(language === 'vi' ? layer.shortLabelVi : layer.shortLabelEn).replace(/^\d{2}\s+/, '')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Layer Geneva Seal Finish Specification Strip */}
+                  <div
+                    data-testid="anatomy-spec-card"
+                    className="mt-2.5 grid gap-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-subtle)] p-2.5 sm:grid-cols-3"
+                  >
+                    <div>
+                      <span className="block font-mono-tech text-[9px] tracking-[0.14em] uppercase text-[var(--muted)]">
+                        {copy.anatomyHallmark}
+                      </span>
+                      <p className="mt-0.5 text-[11px] font-medium text-[var(--ink)]">
+                        {language === 'vi'
+                          ? activeAnatomyLayer.hallmarkFinishVi
+                          : activeAnatomyLayer.hallmarkFinishEn}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block font-mono-tech text-[9px] tracking-[0.14em] uppercase text-[var(--muted)]">
+                        {copy.anatomyMetallurgy}
+                      </span>
+                      <p className="mt-0.5 text-[11px] font-medium text-[var(--ink)]">
+                        {language === 'vi'
+                          ? activeAnatomyLayer.metallurgyVi
+                          : activeAnatomyLayer.metallurgyEn}
+                      </p>
+                    </div>
+                    <div className="flex flex-col justify-between sm:items-end sm:text-right">
+                      <span className="block font-mono-tech text-[9px] tracking-[0.14em] uppercase text-[var(--muted)]">
+                        {copy.anatomyTolerance}
+                      </span>
+                      <span className="mt-0.5 inline-flex self-start rounded-[2px] border border-[#b58931]/65 bg-[#0d2b20] px-2 py-0.5 font-mono-tech text-[10.5px] font-semibold text-[#ebd39c] sm:self-end">
+                        {activeAnatomyLayer.code}/07 &bull; {activeAnatomyLayer.toleranceSpec}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* RIGHT 4 COLUMNS: BESPOKE GENEVA MAISON COMMISSION FOLIO */}
-              <aside className="maison-folio flex flex-col justify-between overflow-hidden rounded-[3px] border border-[var(--border)] bg-[var(--surface)] lg:col-span-4">
+              <aside className="maison-folio flex min-w-0 flex-col justify-between overflow-hidden rounded-[3px] border border-[var(--border)] bg-[var(--surface)] lg:col-span-4">
                 <div>
                   {/* Deep Geneva Racing Emerald Header Plaque */}
                   <div className="border-b-2 border-[#b58931] bg-[#0d2b20] px-4 py-3.5 text-[#f7f3eb] sm:px-5">
@@ -879,19 +1019,51 @@ export function App() {
           </div>
         </section>
 
-        {/* SECTION 2: COSC CHRONOMETER & 72-HOUR BARREL TORQUE PHYSICS LAB */}
-        <ChronometerLab
-          calibreId={config.calibreId}
-          powerReserveHours={powerReserveHours}
-          onChangePowerReserve={setPowerReserveHours}
-          onWindCrown={handleWindCrown}
-          temperatureC={temperatureC}
-          onChangeTemperature={setTemperatureC}
-          coscReport={coscReport}
-          laps={laps}
-          language={language}
-          copy={copy}
-        />
+        {/* SECTION 2: WATCHMAKER ACOUSTIC TIMEGRAPHER BENCH (WITSCHI DOT-TRACE CANVAS, CODE-SPLIT) */}
+        <Suspense
+          fallback={
+            <section
+              id="timegrapher-bench"
+              className="border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+            >
+              CALIBRATING WITSCHI ACOUSTIC TIMEGRAPHER...
+            </section>
+          }
+        >
+          <WatchmakerTimegrapher
+            calibreId={config.calibreId}
+            powerReserveHours={powerReserveHours}
+            temperatureC={temperatureC}
+            language={language}
+            copy={copy}
+            onBeatErrorChange={handleTimegrapherBeatError}
+          />
+        </Suspense>
+
+        {/* SECTION 3: COSC CHRONOMETER & 72-HOUR BARREL TORQUE PHYSICS LAB (CODE-SPLIT) */}
+        <Suspense
+          fallback={
+            <section
+              id="chronometer-lab"
+              className="border-t border-[var(--border)] bg-[var(--bg-subtle)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+            >
+              LOADING ISO 3159 COSC CHRONOMETER LAB...
+            </section>
+          }
+        >
+          <ChronometerLab
+            calibreId={config.calibreId}
+            powerReserveHours={powerReserveHours}
+            onChangePowerReserve={setPowerReserveHours}
+            onWindCrown={handleWindCrown}
+            temperatureC={temperatureC}
+            onChangeTemperature={setTemperatureC}
+            coscReport={coscReport}
+            laps={laps}
+            language={language}
+            copy={copy}
+          />
+        </Suspense>
 
         {/* SECTION 3: FLAGSHIP CALIBRE SPECIFICATIONS & PERSISTENT COLLECTOR VAULT */}
         <CalibreSpecsSection
@@ -925,27 +1097,35 @@ export function App() {
         </div>
       </footer>
 
-      {/* Printable A4 COSC Authenticity Certificate Modal */}
-      <CertificateModal
-        open={certModalOpen}
-        onClose={() => setCertModalOpen(false)}
-        config={config}
-        coscReport={coscReport}
-        currency={currency}
-        language={language}
-        copy={copy}
-        onExportJson={handleExportJson}
-        onExportCsv={handleExportCsv}
-      />
+      {/* Printable A4 COSC Authenticity Certificate Modal (Lazy-loaded on demand) */}
+      {certModalOpen && (
+        <Suspense fallback={null}>
+          <CertificateModal
+            open={certModalOpen}
+            onClose={() => setCertModalOpen(false)}
+            config={config}
+            coscReport={coscReport}
+            currency={currency}
+            language={language}
+            copy={copy}
+            onExportJson={handleExportJson}
+            onExportCsv={handleExportCsv}
+          />
+        </Suspense>
+      )}
 
-      {/* Live MBBank VietQR Acquisition & Commercial License Checkout Modal */}
-      <CheckoutModal
-        open={checkoutModalOpen}
-        onClose={() => setCheckoutModalOpen(false)}
-        config={config}
-        currency={currency}
-        copy={copy}
-      />
+      {/* Live MBBank VietQR Acquisition & Commercial License Checkout Modal (Lazy-loaded on demand) */}
+      {checkoutModalOpen && (
+        <Suspense fallback={null}>
+          <CheckoutModal
+            open={checkoutModalOpen}
+            onClose={() => setCheckoutModalOpen(false)}
+            config={config}
+            currency={currency}
+            copy={copy}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

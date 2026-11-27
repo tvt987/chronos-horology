@@ -476,3 +476,5 @@ export function ChronometerLab({
     </section>
   );
 }
+
+export default ChronometerLab;
