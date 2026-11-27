@@ -26,7 +26,9 @@ export default defineConfig({
           }
           if (
             (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) &&
-            !id.includes('vietQr')
+            !id.includes('vietQr') &&
+            !id.includes('isochronismEngine') &&
+            !id.includes('auctionProvenanceEngine')
           ) {
             return 'engines';
           }

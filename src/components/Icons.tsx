@@ -180,3 +180,21 @@ export function TrashIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
     </svg>
   );
 }
+
+export function MagnetIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+      <path d="M6 4v8a6 6 0 0012 0V4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 4h3.5v8a2.5 2.5 0 005 0V4H18M6 8h3.5M14.5 8H18" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function TrendChartIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+      <path d="M3 19h18M5 15l4.5-4.5 3.5 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M15 6.5h4v4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

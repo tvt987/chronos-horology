@@ -61,10 +61,12 @@ import type {
 } from './types/horology';
 import { downloadTextFile } from './utils/fileExport';
 
-// Code-split heavy 3D WebGL stage, Witschi Timegrapher canvas, COSC Lab & modals
+// Code-split heavy 3D WebGL stage, Witschi Timegrapher canvas, COSC Lab, v3.0 Isochronism/Provenance labs & modals
 const TourbillonStage3D = lazy(() => import('./scene/TourbillonStage3D'));
 const WatchmakerTimegrapher = lazy(() => import('./components/WatchmakerTimegrapher'));
 const ChronometerLab = lazy(() => import('./components/ChronometerLab'));
+const IsochronismTorqueLab = lazy(() => import('./components/IsochronismTorqueLab'));
+const AuctionProvenancePanel = lazy(() => import('./components/AuctionProvenancePanel'));
 const CertificateModal = lazy(() => import('./components/CertificateModal'));
 const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
 
@@ -388,7 +390,7 @@ export function App() {
           {/* Tier 2: Centered Haute Horlogerie Boutique Navigation */}
           <nav
             aria-label="Primary Maison Navigation"
-            className="hidden items-center justify-center gap-6 py-1.5 text-[10px] font-medium tracking-[0.22em] uppercase text-[var(--ink-secondary)] sm:flex lg:gap-9"
+            className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 py-1.5 text-[10px] font-medium tracking-[0.2em] uppercase text-[var(--ink-secondary)] sm:flex lg:gap-x-6"
           >
             <a href="#atelier-stage" className="transition hover:text-[var(--gold-text)]">
               {copy.navAtelier}
@@ -400,6 +402,14 @@ export function App() {
             <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
             <a href="#chronometer-lab" className="transition hover:text-[var(--gold-text)]">
               {copy.navChronometer}
+            </a>
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#isochronism-lab" className="transition hover:text-[var(--gold-text)]">
+              {copy.navIsochronism}
+            </a>
+            <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
+            <a href="#auction-provenance" className="transition hover:text-[var(--gold-text)]">
+              {copy.navProvenance}
             </a>
             <span className="h-1 w-1 rotate-45 bg-[var(--gold)]/70" aria-hidden="true" />
             <a href="#specifications" className="transition hover:text-[var(--gold-text)]">
@@ -1065,7 +1075,43 @@ export function App() {
           />
         </Suspense>
 
-        {/* SECTION 3: FLAGSHIP CALIBRE SPECIFICATIONS & PERSISTENT COLLECTOR VAULT */}
+        {/* SECTION 4: 72-HOUR TWIN-BARREL ISOCHRONISM & MAGNETIC SHOCK LAB (CODE-SPLIT) */}
+        <Suspense
+          fallback={
+            <section
+              id="isochronism-lab"
+              className="border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+            >
+              CALIBRATING 72H TWIN-BARREL ISOCHRONISM LAB...
+            </section>
+          }
+        >
+          <IsochronismTorqueLab
+            calibreId={config.calibreId}
+            language={language}
+          />
+        </Suspense>
+
+        {/* SECTION 5: SECONDARY-MARKET PROVENANCE & 15-YEAR AUCTION VALUATION LEDGER (CODE-SPLIT) */}
+        <Suspense
+          fallback={
+            <section
+              id="auction-provenance"
+              className="border-t border-[var(--border)] bg-[var(--bg-subtle)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+            >
+              LOADING GENEVA AUCTION PROVENANCE LEDGER...
+            </section>
+          }
+        >
+          <AuctionProvenancePanel
+            calibreId={config.calibreId}
+            activeCaseMetalId={config.caseMetalId}
+            serialNumber={config.serialNumber}
+            language={language}
+          />
+        </Suspense>
+
+        {/* SECTION 6: FLAGSHIP CALIBRE SPECIFICATIONS & PERSISTENT COLLECTOR VAULT */}
         <CalibreSpecsSection
           activeCalibreId={config.calibreId}
           onSelectCalibre={(id) => setConfig((prev) => ({ ...prev, calibreId: id }))}

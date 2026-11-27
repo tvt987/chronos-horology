@@ -6,6 +6,8 @@ export interface I18nCopy {
   navAtelier: string;
   navTimegrapher: string;
   navChronometer: string;
+  navIsochronism: string;
+  navProvenance: string;
   navVault: string;
   navSpecs: string;
   soundOn: string;
@@ -125,8 +127,10 @@ export const I18N: Record<Language, I18nCopy> = {
     brandOrigin: 'GENÈVE • HAUTE HORLOGERIE',
     navAtelier: 'Atelier 3D',
     navTimegrapher: 'Timegrapher',
-    navChronometer: 'COSC Physics Lab',
-    navVault: 'Collector Vault',
+    navChronometer: 'COSC Lab',
+    navIsochronism: '72h Isochronism',
+    navProvenance: 'Auction Ledger',
+    navVault: 'Vault',
     navSpecs: 'Calibres',
     soundOn: '4Hz Escapement ON',
     soundOff: '4Hz Escapement',
@@ -226,7 +230,7 @@ export const I18N: Record<Language, I18nCopy> = {
     offlineQrLabel: 'EMVCo CRC-16 Verification QR',
     confirmPaymentBtn: 'Confirm Transfer Initiated',
     paymentConfirmedMsg: 'Transfer reference logged. Present your Serial Allocation & COSC Dossier for instant verification.',
-    footerTagline: 'CHRONOS HOROLOGY 3D • Engineered by TVT Studio • Full-Stack Three.js + Witschi Timegrapher + .NET 10 Vault API',
+    footerTagline: 'CHRONOS HOROLOGY 3D v3.0 • Engineered by TVT Studio • Three.js Tourbillon + 72h Isochronism + Auction Ledger + .NET 10 Vault API',
     anatomyTitle: '7-Layer Exploded Calibre Anatomy Inspector (Poincon de Geneve)',
     anatomyHallmark: 'Geneva Seal Finish',
     anatomyMetallurgy: 'Metallurgy & Jewels',
@@ -256,7 +260,9 @@ export const I18N: Record<Language, I18nCopy> = {
     brandOrigin: 'GENÈVE • CHẾ TÁC CƠ KHÍ ĐỈNH CAO',
     navAtelier: 'Xưởng 3D',
     navTimegrapher: 'Máy Đo Nhịp',
-    navChronometer: 'Phòng Lab COSC',
+    navChronometer: 'Lab COSC',
+    navIsochronism: 'Ổ Cót Kép 72h',
+    navProvenance: 'Đấu Giá 15 Năm',
     navVault: 'Kho Sưu Tập',
     navSpecs: 'Bộ Máy',
     soundOn: 'Âm Bộ Thoát 4Hz BẬT',
@@ -357,7 +363,7 @@ export const I18N: Record<Language, I18nCopy> = {
     offlineQrLabel: 'Mã QR Xác Thực EMVCo CRC-16',
     confirmPaymentBtn: 'Xác Nhận Đã Chuyển Khoản',
     paymentConfirmedMsg: 'Đã ghi nhận mã tham chiếu giao dịch. Vui lòng giữ số Serial & Chứng Nhận COSC để đối soát.',
-    footerTagline: 'CHRONOS HOROLOGY 3D • Phát triển bởi TVT Studio • Full-Stack Three.js + Máy Đo Nhịp Witschi + .NET 10 Vault API',
+    footerTagline: 'CHRONOS HOROLOGY 3D v3.0 • Phát triển bởi TVT Studio • Tourbillon 3D + Ổ Cót Kép 72h + Sổ Cái Đấu Giá + .NET 10 Vault API',
     anatomyTitle: 'Thanh Kiểm Định 7 Lớp Tách Bộ Máy (Poincon de Geneve)',
     anatomyHallmark: 'Hoàn Thiện Chuẩn Geneva',
     anatomyMetallurgy: 'Hợp Kim & Chân Kính',

@@ -12,6 +12,8 @@ var hmacSecret =
 
 builder.Services.AddSingleton<IBespokeValuationEngine, BespokeValuationEngine>();
 builder.Services.AddSingleton<ICoscTimegrapherEngine, CoscTimegrapherEngine>();
+builder.Services.AddSingleton<IIsochronismPhysicsEngine, IsochronismPhysicsEngine>();
+builder.Services.AddSingleton<IAuctionProvenanceEngine, AuctionProvenanceEngine>();
 builder.Services.AddSingleton<IPassportVaultLedger, InMemoryPassportVaultLedger>();
 builder.Services.AddSingleton<IPassportCryptoService>(sp =>
     new PassportCryptoService(
@@ -54,7 +56,7 @@ app.MapGet("/health", (IPassportVaultLedger ledger) =>
     {
         status = "healthy",
         service = "chronos-vault-api",
-        version = "2.0.0",
+        version = "3.0.0",
         runtime = RuntimeInformation.FrameworkDescription,
         issuedPassports = ledger.Count,
         timestampUtc = DateTimeOffset.UtcNow,
@@ -121,6 +123,47 @@ app.MapPost("/api/v1/lab/timegrapher", (
     }
 })
     .WithName("EvaluateTimegrapherLab");
+
+app.MapPost("/api/v1/horology/isochronism", (
+    IsochronismLabRequest request,
+    IIsochronismPhysicsEngine isochronismEngine) =>
+{
+    try
+    {
+        var report = isochronismEngine.Evaluate(request);
+        return Results.Ok(report);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = "VALIDATION_ERROR", message = ex.Message });
+    }
+})
+    .WithName("EvaluateIsochronismLab");
+
+app.MapPost("/api/v1/vault/provenance-valuation", (
+    ProvenanceValuationRequest request,
+    IAuctionProvenanceEngine provenanceEngine,
+    IPassportCryptoService cryptoService,
+    IPassportVaultLedger ledger) =>
+{
+    try
+    {
+        PassportVerifyResponse? passportVerification = null;
+        if (request.Passport is not null)
+        {
+            var recorded = ledger.ContainsSerial(request.Passport.SerialNumber);
+            passportVerification = cryptoService.VerifyPassport(request.Passport, recorded);
+        }
+
+        var valuation = provenanceEngine.Evaluate(request, passportVerification);
+        return Results.Ok(valuation);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = "VALIDATION_ERROR", message = ex.Message });
+    }
+})
+    .WithName("EvaluateProvenanceValuation");
 
 app.Run();
 

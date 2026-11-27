@@ -245,3 +245,110 @@ export interface CalibreAnatomyLayer {
   metallurgyVi: string;
   toleranceSpec: string;
 }
+
+export type BarrelArchitectureId = 'single-barrel' | 'twin-barrel-remontoir';
+export type HairspringAlloyId = 'silicon-si14' | 'nivarox-1';
+export type MagneticFieldGauss = 0 | 1000 | 15000;
+
+export interface IsochronismSimulationInput {
+  calibreId: CalibreId;
+  barrelArchitecture: BarrelArchitectureId;
+  temperatureC: ThermalChamberC;
+  magneticFieldGauss: MagneticFieldGauss;
+  hairspringAlloy: HairspringAlloyId;
+  inspectionHour?: number;
+}
+
+export interface IsochronismSamplePoint {
+  hour: number;
+  remainingPct: number;
+  torqueNmm: number;
+  torqueRatio: number;
+  amplitudeDeg: number;
+  rateSecPerDay: number;
+  withinCoscCorridor: boolean;
+}
+
+export interface IsochronismArchitectureSummary {
+  architecture: BarrelArchitectureId;
+  peakTorqueNmm: number;
+  endTorqueNmm: number;
+  torqueDropPct: number;
+  peakAmplitudeDeg: number;
+  minAmplitudeDeg: number;
+  meanRateSecPerDay: number;
+  maxRateSecPerDay: number;
+  minRateSecPerDay: number;
+  rateSpreadSecPerDay: number;
+  hoursWithinCosc: number;
+  coscMasterCertified: boolean;
+  statusBadge: 'COSC MASTER CERTIFIED' | 'OUT OF SPEC';
+}
+
+export interface IsochronismSimulationReport {
+  calibreId: CalibreId;
+  calibreCode: string;
+  activeArchitecture: BarrelArchitectureId;
+  temperatureC: ThermalChamberC;
+  magneticFieldGauss: MagneticFieldGauss;
+  hairspringAlloy: HairspringAlloyId;
+  thermalDriftSecPerDay: number;
+  magneticRatePerturbationSecPerDay: number;
+  magneticAmplitudeLossDeg: number;
+  inspectionHour: number;
+  singleBarrelSeries: IsochronismSamplePoint[];
+  twinBarrelSeries: IsochronismSamplePoint[];
+  singleBarrelSummary: IsochronismArchitectureSummary;
+  twinBarrelSummary: IsochronismArchitectureSummary;
+  activeSummary: IsochronismArchitectureSummary;
+  isochronismStabilityGainPct: number;
+  checks: {
+    meanRatePass: boolean;
+    corridorPass: boolean;
+    amplitudePass: boolean;
+    spreadPass: boolean;
+    magneticPass: boolean;
+  };
+}
+
+export type AuctionMetalId = 'titanium' | 'rose-gold' | 'platinum';
+export type ProductionEditionSize = 12 | 25 | 50;
+export type AuctionHouseId = 'phillips-geneva' | 'christies-geneva' | 'sothebys-fine-watches';
+
+export interface AuctionProvenanceInput {
+  calibreId: CalibreId;
+  caseMetal: AuctionMetalId;
+  editionSize: ProductionEditionSize;
+  auctionHouse: AuctionHouseId;
+  hasBoxAndPapers: boolean;
+  hasHmacServiceHistory: boolean;
+  horizonYears: number;
+}
+
+export interface AuctionValuationPoint {
+  year: number;
+  p10ConservativeUsd: number;
+  p50MedianUsd: number;
+  p90TrophyUsd: number;
+}
+
+export interface AuctionProvenanceReport {
+  calibreId: CalibreId;
+  calibreCode: string;
+  caseMetal: AuctionMetalId;
+  editionSize: ProductionEditionSize;
+  auctionHouse: AuctionHouseId;
+  auctionHouseLabel: string;
+  hasBoxAndPapers: boolean;
+  hasHmacServiceHistory: boolean;
+  horizonYears: number;
+  retailPriceUsd: number;
+  provenanceMultiplier: number;
+  hmacPremiumPct: number;
+  boxAndPapersImpactPct: number;
+  annualMedianCagrPct: number;
+  series: AuctionValuationPoint[];
+  horizonValuation: AuctionValuationPoint;
+  totalMedianGainPct: number;
+  liquidityGrade: 'TROPHY MUSEUM TIER' | 'BLUE-CHIP COLLECTOR' | 'ESTABLISHED SECONDARY';
+}

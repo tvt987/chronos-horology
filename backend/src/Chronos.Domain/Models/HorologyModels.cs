@@ -171,3 +171,109 @@ public sealed record PassportVerifyResponse(
     bool RecordedInVaultLedger,
     DateTimeOffset VerifiedAtUtc
 );
+
+public sealed record IsochronismLabRequest(
+    string CalibreId,
+    string BarrelArchitecture = "twin-barrel-remontoir",
+    int TemperatureC = 23,
+    int MagneticFieldGauss = 0,
+    string HairspringAlloy = "silicon-si14",
+    int InspectionHour = 36
+);
+
+public sealed record IsochronismSamplePoint(
+    int Hour,
+    double RemainingPct,
+    double TorqueNmm,
+    double TorqueRatio,
+    double AmplitudeDeg,
+    double RateSecPerDay,
+    bool WithinCoscCorridor
+);
+
+public sealed record IsochronismArchitectureSummary(
+    string Architecture,
+    double PeakTorqueNmm,
+    double EndTorqueNmm,
+    double TorqueDropPct,
+    double PeakAmplitudeDeg,
+    double MinAmplitudeDeg,
+    double MeanRateSecPerDay,
+    double MaxRateSecPerDay,
+    double MinRateSecPerDay,
+    double RateSpreadSecPerDay,
+    double HoursWithinCosc,
+    bool CoscMasterCertified,
+    string StatusBadge
+);
+
+public sealed record IsochronismChecks(
+    bool MeanRatePass,
+    bool CorridorPass,
+    bool AmplitudePass,
+    bool SpreadPass,
+    bool MagneticPass
+);
+
+public sealed record IsochronismLabResponse(
+    string CalibreId,
+    string CalibreCode,
+    string ActiveArchitecture,
+    int TemperatureC,
+    int MagneticFieldGauss,
+    string HairspringAlloy,
+    double ThermalDriftSecPerDay,
+    double MagneticRatePerturbationSecPerDay,
+    double MagneticAmplitudeLossDeg,
+    int InspectionHour,
+    IReadOnlyList<IsochronismSamplePoint> SingleBarrelSeries,
+    IReadOnlyList<IsochronismSamplePoint> TwinBarrelSeries,
+    IsochronismArchitectureSummary SingleBarrelSummary,
+    IsochronismArchitectureSummary TwinBarrelSummary,
+    IsochronismArchitectureSummary ActiveSummary,
+    double IsochronismStabilityGainPct,
+    IsochronismChecks Checks
+);
+
+public sealed record ProvenanceValuationRequest(
+    string CalibreId,
+    string CaseMetalId,
+    int EditionSize = 25,
+    string AuctionHouse = "phillips-geneva",
+    bool HasBoxAndPapers = true,
+    bool HasHmacServiceHistory = true,
+    int HorizonYears = 15,
+    PassportVerifyRequest? Passport = null
+);
+
+public sealed record AuctionValuationPoint(
+    int Year,
+    long P10ConservativeUsd,
+    long P50MedianUsd,
+    long P90TrophyUsd
+);
+
+public sealed record ProvenanceValuationResponse(
+    string CalibreId,
+    string CalibreCode,
+    string CaseMetalId,
+    int EditionSize,
+    string AuctionHouse,
+    string AuctionHouseLabel,
+    bool HasBoxAndPapers,
+    bool HmacServiceHistoryApplied,
+    bool HmacPassportVerified,
+    string PassportVerificationStatus,
+    bool RecordedInVaultLedger,
+    int HorizonYears,
+    long RetailPriceUsd,
+    double ProvenanceMultiplier,
+    int HmacPremiumPct,
+    int BoxAndPapersImpactPct,
+    double AnnualMedianCagrPct,
+    IReadOnlyList<AuctionValuationPoint> Series,
+    AuctionValuationPoint HorizonValuation,
+    double TotalMedianGainPct,
+    string LiquidityGrade,
+    DateTimeOffset EvaluatedAtUtc
+);

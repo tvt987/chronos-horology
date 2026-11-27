@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
-  title: Chronos Horology — Geneva Collector Vault & Cryptography API
-  version: 2.0.0
-  summary: .NET 10 Minimal API for Bespoke Commission Valuation, ISO 3159 COSC Timegrapher Lab & HMAC-SHA256 Digital Authenticity Passports
+  title: Chronos Horology — Geneva Collector Vault, Isochronism & Cryptography API
+  version: 3.0.0
+  summary: .NET 10 Minimal API for Bespoke Commission Valuation, 72h Twin-Barrel Isochronism Lab, Secondary Auction Provenance Valuation, ISO 3159 COSC Timegrapher & HMAC-SHA256 Authenticity Passports
   description: |
-    Authoritative backend API powering **Chronos Horology 3D v2.0**.
-    Provides deterministic bespoke haute horlogerie commission valuation, ISO 3159 6-position COSC chronometer & Witschi acoustic timegrapher telemetry, and tamper-evident HMAC-SHA256 Digital Authenticity Passport issuance and constant-time verification.
+    Authoritative backend API powering **Chronos Horology 3D v3.0**.
+    Provides deterministic bespoke haute horlogerie commission valuation, ISO 3159 6-position COSC chronometer & Witschi acoustic timegrapher telemetry, 72-hour Twin-Barrel Constant-Force Remontoir vs Single-Barrel isochronism & magnetic shock physics (0 / 1,000 / 15,000 Gauss), 15-year collector secondary auction valuation gated by cryptographic HMAC-SHA256 passport verification, and constant-time Digital Authenticity Passport issuance & verification.
   contact:
     name: Truong Van Tinh (TVT Studio)
     url: https://github.com/tvt987/chronos-horology
@@ -25,6 +25,10 @@ tags:
     description: Tamper-evident HMAC-SHA256 Digital Authenticity Passport issuance & verification
   - name: Lab
     description: ISO 3159 COSC 6-position chronometry & Witschi acoustic timegrapher physics
+  - name: Horology
+    description: 72-hour Twin-Barrel Constant-Force Remontoir isochronism, thermal shock & anti-magnetic simulation
+  - name: Vault
+    description: Collector provenance auction appreciation modeling gated by HMAC-SHA256 verification
 
 paths:
   /health:
@@ -161,6 +165,74 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationErrorResponse"
 
+  /api/v1/horology/isochronism:
+    post:
+      tags: [Horology]
+      operationId: EvaluateIsochronismLab
+      summary: Simulate 72-hour Twin-Barrel Remontoir vs Single-Barrel mainspring isochronism & magnetic shock
+      description: Computes 25 chronological telemetry points (0h–72h at 3h intervals) comparing Standard Single Barrel vs Chronos Twin-Barrel Constant-Force Remontoir across COSC thermal shock chambers (8/23/38°C) and magnetic fields (0 / 1,000 / 15,000 Gauss) for Silicon Si14 vs Nivarox-1 hairsprings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IsochronismLabRequest"
+            example:
+              calibreId: t01
+              barrelArchitecture: twin-barrel-remontoir
+              temperatureC: 23
+              magneticFieldGauss: 15000
+              hairspringAlloy: silicon-si14
+              inspectionHour: 36
+      responses:
+        "200":
+          description: 72-hour isochronism telemetry & COSC Master Certification verdict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IsochronismLabResponse"
+        "400":
+          description: Invalid calibre, barrel architecture, hairspring alloy, temperature, or Gauss level
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorResponse"
+
+  /api/v1/vault/provenance-valuation:
+    post:
+      tags: [Vault]
+      operationId: EvaluateProvenanceValuation
+      summary: Verify HMAC Authenticity Passport status & model 15-year secondary auction valuation bands
+      description: Projects P10 Conservative, P50 Median Hammer, and P90 Trophy Auction valuations across Phillips Geneva, Christie's, and Sotheby's over 1–15 years. When an Authenticity Passport payload is attached, constant-time HMAC-SHA256 verification authoritatively grants or revokes the +18% provenance service-history premium.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvenanceValuationRequest"
+            example:
+              calibreId: perpetual
+              caseMetalId: platinum
+              editionSize: 12
+              auctionHouse: phillips-geneva
+              hasBoxAndPapers: true
+              hasHmacServiceHistory: true
+              horizonYears: 15
+              passport: null
+      responses:
+        "200":
+          description: 15-year collector valuation trajectory & provenance audit computed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvenanceValuationResponse"
+        "400":
+          description: Invalid calibre, metal tier, edition size, auction house, or horizon
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorResponse"
+
 components:
   schemas:
     HealthResponse:
@@ -175,7 +247,7 @@ components:
           example: chronos-vault-api
         version:
           type: string
-          example: 2.0.0
+          example: 3.0.0
         runtime:
           type: string
           example: .NET 10.0.12
@@ -440,3 +512,186 @@ components:
         gradeLabel: { type: string, enum: [GENEVA SEAL MASTER, COSC CHRONOMETER, NEEDS REGULATION] }
         sixPositionAudit:
           $ref: "#/components/schemas/CoscAuditSummary"
+
+    IsochronismLabRequest:
+      type: object
+      required: [calibreId]
+      properties:
+        calibreId: { type: string, enum: [t01, rattrapante, perpetual] }
+        barrelArchitecture: { type: string, enum: [twin-barrel-remontoir, single-barrel], default: twin-barrel-remontoir }
+        temperatureC: { type: integer, enum: [8, 23, 38], default: 23 }
+        magneticFieldGauss: { type: integer, enum: [0, 1000, 15000], default: 0 }
+        hairspringAlloy: { type: string, enum: [silicon-si14, nivarox-1], default: silicon-si14 }
+        inspectionHour: { type: integer, minimum: 0, maximum: 72, default: 36 }
+
+    IsochronismSamplePoint:
+      type: object
+      required: [hour, remainingPct, torqueNmm, torqueRatio, amplitudeDeg, rateSecPerDay, withinCoscCorridor]
+      properties:
+        hour: { type: integer }
+        remainingPct: { type: number }
+        torqueNmm: { type: number }
+        torqueRatio: { type: number }
+        amplitudeDeg: { type: number }
+        rateSecPerDay: { type: number }
+        withinCoscCorridor: { type: boolean }
+
+    IsochronismArchitectureSummary:
+      type: object
+      required:
+        - architecture
+        - peakTorqueNmm
+        - endTorqueNmm
+        - torqueDropPct
+        - peakAmplitudeDeg
+        - minAmplitudeDeg
+        - meanRateSecPerDay
+        - maxRateSecPerDay
+        - minRateSecPerDay
+        - rateSpreadSecPerDay
+        - hoursWithinCosc
+        - coscMasterCertified
+        - statusBadge
+      properties:
+        architecture: { type: string, enum: [twin-barrel-remontoir, single-barrel] }
+        peakTorqueNmm: { type: number }
+        endTorqueNmm: { type: number }
+        torqueDropPct: { type: number }
+        peakAmplitudeDeg: { type: number }
+        minAmplitudeDeg: { type: number }
+        meanRateSecPerDay: { type: number }
+        maxRateSecPerDay: { type: number }
+        minRateSecPerDay: { type: number }
+        rateSpreadSecPerDay: { type: number }
+        hoursWithinCosc: { type: number }
+        coscMasterCertified: { type: boolean }
+        statusBadge: { type: string, enum: [COSC MASTER CERTIFIED, OUT OF SPEC] }
+
+    IsochronismChecks:
+      type: object
+      required: [meanRatePass, corridorPass, amplitudePass, spreadPass, magneticPass]
+      properties:
+        meanRatePass: { type: boolean }
+        corridorPass: { type: boolean }
+        amplitudePass: { type: boolean }
+        spreadPass: { type: boolean }
+        magneticPass: { type: boolean }
+
+    IsochronismLabResponse:
+      type: object
+      required:
+        - calibreId
+        - calibreCode
+        - activeArchitecture
+        - temperatureC
+        - magneticFieldGauss
+        - hairspringAlloy
+        - thermalDriftSecPerDay
+        - magneticRatePerturbationSecPerDay
+        - magneticAmplitudeLossDeg
+        - inspectionHour
+        - singleBarrelSeries
+        - twinBarrelSeries
+        - singleBarrelSummary
+        - twinBarrelSummary
+        - activeSummary
+        - isochronismStabilityGainPct
+        - checks
+      properties:
+        calibreId: { type: string }
+        calibreCode: { type: string }
+        activeArchitecture: { type: string }
+        temperatureC: { type: integer }
+        magneticFieldGauss: { type: integer }
+        hairspringAlloy: { type: string }
+        thermalDriftSecPerDay: { type: number }
+        magneticRatePerturbationSecPerDay: { type: number }
+        magneticAmplitudeLossDeg: { type: number }
+        inspectionHour: { type: integer }
+        singleBarrelSeries:
+          type: array
+          items: { $ref: "#/components/schemas/IsochronismSamplePoint" }
+        twinBarrelSeries:
+          type: array
+          items: { $ref: "#/components/schemas/IsochronismSamplePoint" }
+        singleBarrelSummary: { $ref: "#/components/schemas/IsochronismArchitectureSummary" }
+        twinBarrelSummary: { $ref: "#/components/schemas/IsochronismArchitectureSummary" }
+        activeSummary: { $ref: "#/components/schemas/IsochronismArchitectureSummary" }
+        isochronismStabilityGainPct: { type: number }
+        checks: { $ref: "#/components/schemas/IsochronismChecks" }
+
+    ProvenanceValuationRequest:
+      type: object
+      required: [calibreId, caseMetalId]
+      properties:
+        calibreId: { type: string, enum: [t01, rattrapante, perpetual] }
+        caseMetalId: { type: string, enum: [titanium, rose-gold, platinum] }
+        editionSize: { type: integer, enum: [12, 25, 50], default: 25 }
+        auctionHouse: { type: string, enum: [phillips-geneva, christies-geneva, sothebys-fine-watches], default: phillips-geneva }
+        hasBoxAndPapers: { type: boolean, default: true }
+        hasHmacServiceHistory: { type: boolean, default: true }
+        horizonYears: { type: integer, minimum: 1, maximum: 15, default: 15 }
+        passport:
+          oneOf:
+            - { $ref: "#/components/schemas/PassportVerifyRequest" }
+            - { type: "null" }
+
+    AuctionValuationPoint:
+      type: object
+      required: [year, p10ConservativeUsd, p50MedianUsd, p90TrophyUsd]
+      properties:
+        year: { type: integer }
+        p10ConservativeUsd: { type: integer, format: int64 }
+        p50MedianUsd: { type: integer, format: int64 }
+        p90TrophyUsd: { type: integer, format: int64 }
+
+    ProvenanceValuationResponse:
+      type: object
+      required:
+        - calibreId
+        - calibreCode
+        - caseMetalId
+        - editionSize
+        - auctionHouse
+        - auctionHouseLabel
+        - hasBoxAndPapers
+        - hmacServiceHistoryApplied
+        - hmacPassportVerified
+        - passportVerificationStatus
+        - recordedInVaultLedger
+        - horizonYears
+        - retailPriceUsd
+        - provenanceMultiplier
+        - hmacPremiumPct
+        - boxAndPapersImpactPct
+        - annualMedianCagrPct
+        - series
+        - horizonValuation
+        - totalMedianGainPct
+        - liquidityGrade
+        - evaluatedAtUtc
+      properties:
+        calibreId: { type: string }
+        calibreCode: { type: string }
+        caseMetalId: { type: string }
+        editionSize: { type: integer }
+        auctionHouse: { type: string }
+        auctionHouseLabel: { type: string }
+        hasBoxAndPapers: { type: boolean }
+        hmacServiceHistoryApplied: { type: boolean }
+        hmacPassportVerified: { type: boolean }
+        passportVerificationStatus: { type: string }
+        recordedInVaultLedger: { type: boolean }
+        horizonYears: { type: integer }
+        retailPriceUsd: { type: integer, format: int64 }
+        provenanceMultiplier: { type: number }
+        hmacPremiumPct: { type: integer }
+        boxAndPapersImpactPct: { type: integer }
+        annualMedianCagrPct: { type: number }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/AuctionValuationPoint" }
+        horizonValuation: { $ref: "#/components/schemas/AuctionValuationPoint" }
+        totalMedianGainPct: { type: number }
+        liquidityGrade: { type: string, enum: [TROPHY MUSEUM TIER, BLUE-CHIP COLLECTOR, ESTABLISHED SECONDARY] }
+        evaluatedAtUtc: { type: string, format: date-time }

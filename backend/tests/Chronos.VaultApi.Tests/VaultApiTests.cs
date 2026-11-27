@@ -32,7 +32,7 @@ public sealed class VaultApiTests : IClassFixture<WebApplicationFactory<Program>
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("healthy", doc.RootElement.GetProperty("status").GetString());
         Assert.Equal("chronos-vault-api", doc.RootElement.GetProperty("service").GetString());
-        Assert.Equal("2.0.0", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal("3.0.0", doc.RootElement.GetProperty("version").GetString());
         Assert.Contains(".NET", doc.RootElement.GetProperty("runtime").GetString());
     }
 
@@ -459,5 +459,331 @@ public sealed class VaultApiTests : IClassFixture<WebApplicationFactory<Program>
 
         Assert.True(signerA.VerifyPassport(verifyReq, true).Valid);
         Assert.False(signerB.VerifyPassport(verifyReq, true).Valid);
+    }
+
+    [Fact]
+    public async Task T21_IsochronismLab_CertifiesTwinBarrelSiliconAt23CAnd0Gauss()
+    {
+        var req = new IsochronismLabRequest("t01", "twin-barrel-remontoir", 23, 0, "silicon-si14", 36);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/horology/isochronism", req);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var report = await response.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+        Assert.NotNull(report);
+        Assert.Equal("CAL. CHR-T01", report.CalibreCode);
+        Assert.Equal(25, report.TwinBarrelSeries.Count);
+        Assert.Equal(25, report.SingleBarrelSeries.Count);
+        Assert.True(report.ActiveSummary.CoscMasterCertified);
+        Assert.Equal("COSC MASTER CERTIFIED", report.ActiveSummary.StatusBadge);
+        Assert.True(report.IsochronismStabilityGainPct > 85.0);
+        Assert.Equal(72.0, report.ActiveSummary.HoursWithinCosc);
+    }
+
+    [Fact]
+    public async Task T22_IsochronismLab_FlagsSingleBarrelOutOfSpecOver72HourDischarge()
+    {
+        var req = new IsochronismLabRequest("t01", "single-barrel", 23, 0, "silicon-si14", 72);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/horology/isochronism", req);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var report = await response.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+        Assert.NotNull(report);
+        Assert.False(report.ActiveSummary.CoscMasterCertified);
+        Assert.Equal("OUT OF SPEC", report.ActiveSummary.StatusBadge);
+        Assert.True(report.SingleBarrelSummary.TorqueDropPct > 60.0);
+        Assert.True(report.SingleBarrelSummary.MinAmplitudeDeg < 225.0);
+        Assert.True(report.SingleBarrelSummary.MinRateSecPerDay < -4.0);
+    }
+
+    [Fact]
+    public async Task T23_IsochronismLab_PassesSiliconSi14Under15000GaussMagneticShock()
+    {
+        var req = new IsochronismLabRequest("t01", "twin-barrel-remontoir", 23, 15000, "silicon-si14", 36);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/horology/isochronism", req);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var report = await response.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+        Assert.NotNull(report);
+        Assert.True(report.MagneticRatePerturbationSecPerDay < 1.0);
+        Assert.True(report.Checks.MagneticPass);
+        Assert.True(report.ActiveSummary.CoscMasterCertified);
+        Assert.Equal("COSC MASTER CERTIFIED", report.ActiveSummary.StatusBadge);
+    }
+
+    [Fact]
+    public async Task T24_IsochronismLab_FailsNivarox1Under15000GaussMagneticShock()
+    {
+        var req = new IsochronismLabRequest("t01", "twin-barrel-remontoir", 23, 15000, "nivarox-1", 36);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/horology/isochronism", req);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var report = await response.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+        Assert.NotNull(report);
+        Assert.True(report.MagneticRatePerturbationSecPerDay > 20.0);
+        Assert.True(report.MagneticAmplitudeLossDeg > 60.0);
+        Assert.False(report.Checks.MagneticPass);
+        Assert.False(report.ActiveSummary.CoscMasterCertified);
+        Assert.Equal("OUT OF SPEC", report.ActiveSummary.StatusBadge);
+    }
+
+    [Fact]
+    public async Task T25_IsochronismLab_FailsNivarox1At1000GaussWhileSiliconPasses()
+    {
+        var nivResp = await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("rattrapante", "twin-barrel-remontoir", 23, 1000, "nivarox-1", 24)
+        );
+        var siResp = await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("rattrapante", "twin-barrel-remontoir", 23, 1000, "silicon-si14", 24)
+        );
+
+        var niv = await nivResp.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+        var si = await siResp.Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+
+        Assert.NotNull(niv);
+        Assert.NotNull(si);
+        Assert.False(niv.ActiveSummary.CoscMasterCertified);
+        Assert.True(si.ActiveSummary.CoscMasterCertified);
+    }
+
+    [Fact]
+    public async Task T26_IsochronismLab_ModelsThermalShockAt8CAnd38CAcrossSiliconHairspring()
+    {
+        var cold = await (await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("perpetual", "twin-barrel-remontoir", 8, 15000, "silicon-si14", 36)
+        )).Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+
+        var hot = await (await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("perpetual", "twin-barrel-remontoir", 38, 15000, "silicon-si14", 36)
+        )).Content.ReadFromJsonAsync<IsochronismLabResponse>(JsonOptions);
+
+        Assert.NotNull(cold);
+        Assert.NotNull(hot);
+        Assert.True(cold.ActiveSummary.CoscMasterCertified);
+        Assert.True(hot.ActiveSummary.CoscMasterCertified);
+        Assert.True(hot.ThermalDriftSecPerDay > cold.ThermalDriftSecPerDay);
+        Assert.True(hot.ActiveSummary.MeanRateSecPerDay > cold.ActiveSummary.MeanRateSecPerDay);
+    }
+
+    [Fact]
+    public async Task T27_IsochronismLab_RejectsInvalidGaussOrTemperatureOrAlloyWithBadRequest()
+    {
+        var badGauss = await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("t01", "twin-barrel-remontoir", 23, 5000, "silicon-si14", 36)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badGauss.StatusCode);
+
+        var badTemp = await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("t01", "twin-barrel-remontoir", 99, 0, "silicon-si14", 36)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badTemp.StatusCode);
+
+        var badAlloy = await _client.PostAsJsonAsync(
+            "/api/v1/horology/isochronism",
+            new IsochronismLabRequest("t01", "twin-barrel-remontoir", 23, 0, "steel", 36)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badAlloy.StatusCode);
+    }
+
+    [Fact]
+    public async Task T28_ProvenanceValuation_Computes15YearP10P50P90BandsMonotonically()
+    {
+        var req = new ProvenanceValuationRequest("perpetual", "platinum", 12, "phillips-geneva", true, true, 15, null);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/vault/provenance-valuation", req);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var val = await response.Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+        Assert.NotNull(val);
+        Assert.Equal(16, val.Series.Count);
+        Assert.Equal(15, val.HorizonValuation.Year);
+        Assert.Equal("TROPHY MUSEUM TIER", val.LiquidityGrade);
+        Assert.Equal(18, val.HmacPremiumPct);
+        Assert.Equal(12, val.BoxAndPapersImpactPct);
+
+        for (var yr = 1; yr <= 15; yr++)
+        {
+            var pt = val.Series[yr];
+            Assert.True(pt.P10ConservativeUsd < pt.P50MedianUsd);
+            Assert.True(pt.P50MedianUsd < pt.P90TrophyUsd);
+            Assert.True(pt.P50MedianUsd > val.Series[yr - 1].P50MedianUsd);
+        }
+    }
+
+    [Fact]
+    public async Task T29_ProvenanceValuation_AppliesExact18PercentHmacServiceHistoryPremium()
+    {
+        var withHmac = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "rose-gold", 25, "phillips-geneva", true, true, 10, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        var withoutHmac = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "rose-gold", 25, "phillips-geneva", true, false, 10, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        Assert.NotNull(withHmac);
+        Assert.NotNull(withoutHmac);
+        Assert.Equal(18, withHmac.HmacPremiumPct);
+        Assert.Equal(0, withoutHmac.HmacPremiumPct);
+
+        var ratio = withHmac.HorizonValuation.P50MedianUsd / (double)withoutHmac.HorizonValuation.P50MedianUsd;
+        Assert.InRange(ratio, 1.178, 1.182);
+    }
+
+    [Fact]
+    public async Task T30_ProvenanceValuation_VerifiesAuthenticIssuedPassportAndUnlocksHmacPremium()
+    {
+        var issueResp = await _client.PostAsJsonAsync(
+            "/api/v1/passports/issue",
+            new PassportIssueRequest("t01", "platinum", "geneva", "alligator", "GENEVA AUCTION 01", "CHR-2026-3001")
+        );
+        var passport = await issueResp.Content.ReadFromJsonAsync<AuthenticityPassport>(JsonOptions);
+        Assert.NotNull(passport);
+
+        var verifyPayload = new PassportVerifyRequest(
+            passport.SerialNumber,
+            passport.CalibreId,
+            passport.CalibreCode,
+            passport.CaseMetalId,
+            passport.DialFinishId,
+            passport.StrapId,
+            passport.Engraving,
+            passport.CoscCertified,
+            passport.CoscMeanDailyRate,
+            passport.ValuationVnd,
+            passport.IssuedAtUtc,
+            passport.HmacSha256Signature
+        );
+
+        var valResp = await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "platinum", 12, "phillips-geneva", true, false, 15, verifyPayload)
+        );
+        Assert.Equal(HttpStatusCode.OK, valResp.StatusCode);
+
+        var valuation = await valResp.Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+        Assert.NotNull(valuation);
+        Assert.True(valuation.HmacPassportVerified);
+        Assert.True(valuation.HmacServiceHistoryApplied);
+        Assert.True(valuation.RecordedInVaultLedger);
+        Assert.Equal("AUTHENTIC", valuation.PassportVerificationStatus);
+        Assert.Equal(18, valuation.HmacPremiumPct);
+    }
+
+    [Fact]
+    public async Task T31_ProvenanceValuation_Revokes18PercentPremiumWhenSubmittedPassportIsTampered()
+    {
+        var issueResp = await _client.PostAsJsonAsync(
+            "/api/v1/passports/issue",
+            new PassportIssueRequest("t01", "rose-gold", "obsidian", "alligator", "AUTHENTIC PIECE", "CHR-2026-3002")
+        );
+        var passport = await issueResp.Content.ReadFromJsonAsync<AuthenticityPassport>(JsonOptions);
+        Assert.NotNull(passport);
+
+        var tamperedPassport = new PassportVerifyRequest(
+            passport.SerialNumber,
+            passport.CalibreId,
+            passport.CalibreCode,
+            passport.CaseMetalId,
+            passport.DialFinishId,
+            passport.StrapId,
+            "FORGED ENGRAVING",
+            passport.CoscCertified,
+            passport.CoscMeanDailyRate,
+            passport.ValuationVnd,
+            passport.IssuedAtUtc,
+            passport.HmacSha256Signature
+        );
+
+        var valResp = await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "rose-gold", 25, "christies-geneva", true, true, 12, tamperedPassport)
+        );
+        Assert.Equal(HttpStatusCode.OK, valResp.StatusCode);
+
+        var valuation = await valResp.Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+        Assert.NotNull(valuation);
+        Assert.False(valuation.HmacPassportVerified);
+        Assert.False(valuation.HmacServiceHistoryApplied);
+        Assert.Equal("TAMPERED_OR_INVALID", valuation.PassportVerificationStatus);
+        Assert.Equal(0, valuation.HmacPremiumPct);
+    }
+
+    [Fact]
+    public async Task T32_ProvenanceValuation_RanksMetalsAndEditionsAndAuctionHousesCorrectly()
+    {
+        var pt12 = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "platinum", 12, "phillips-geneva", true, true, 15, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        var rg25 = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "rose-gold", 25, "christies-geneva", true, true, 15, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        var ti50 = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "titanium", 50, "sothebys-fine-watches", true, true, 15, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        Assert.NotNull(pt12);
+        Assert.NotNull(rg25);
+        Assert.NotNull(ti50);
+        Assert.True(pt12.HorizonValuation.P50MedianUsd > rg25.HorizonValuation.P50MedianUsd);
+        Assert.True(rg25.HorizonValuation.P50MedianUsd > ti50.HorizonValuation.P50MedianUsd);
+    }
+
+    [Fact]
+    public async Task T33_ProvenanceValuation_AppliesBoxAndPapersDiscountWhenMissing()
+    {
+        var fullSet = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("rattrapante", "rose-gold", 25, "phillips-geneva", true, false, 10, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        var missingPapers = await (await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("rattrapante", "rose-gold", 25, "phillips-geneva", false, false, 10, null)
+        )).Content.ReadFromJsonAsync<ProvenanceValuationResponse>(JsonOptions);
+
+        Assert.NotNull(fullSet);
+        Assert.NotNull(missingPapers);
+        Assert.Equal(12, fullSet.BoxAndPapersImpactPct);
+        Assert.Equal(-10, missingPapers.BoxAndPapersImpactPct);
+        Assert.True(fullSet.HorizonValuation.P50MedianUsd > missingPapers.HorizonValuation.P50MedianUsd);
+    }
+
+    [Fact]
+    public async Task T34_ProvenanceValuation_RejectsInvalidEditionOrHorizonOrHouseWithBadRequest()
+    {
+        var badEdition = await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "platinum", 100, "phillips-geneva", true, true, 15, null)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badEdition.StatusCode);
+
+        var badHorizon = await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "platinum", 12, "phillips-geneva", true, true, 25, null)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badHorizon.StatusCode);
+
+        var badHouse = await _client.PostAsJsonAsync(
+            "/api/v1/vault/provenance-valuation",
+            new ProvenanceValuationRequest("t01", "platinum", 12, "unknown-house", true, true, 10, null)
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, badHouse.StatusCode);
     }
 }
