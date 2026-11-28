@@ -7,6 +7,7 @@ import {
   getStrapById,
 } from '../data/horologyCatalog';
 import { computeMovementAngles } from '../engines/horologyEngine';
+import type { BenchHairspringMaterial } from '../engines/watchmakerBenchEngine';
 import type {
   CameraPresetId,
   ThemeMode,
@@ -14,12 +15,26 @@ import type {
   WatchConfiguration,
 } from '../types/horology';
 import { createCasebackTexture } from './casebackTexture';
+import { createHorseshoeMagnetAssembly } from './magnetLab3D';
 import {
   buildWatchAtelierEnvironment,
   createCotesDeGeneveTexture,
   createForgedCarbonTexture,
   createLeatherGrainTexture,
 } from './watchEnvironment';
+
+export type InteractiveTargetId = 'crown' | 'pusher-top' | 'pusher-bottom' | 'magnet';
+
+export interface StageHoverInfo {
+  target: InteractiveTargetId;
+  x: number;
+  y: number;
+}
+
+export interface ProjectedAnchor2D {
+  x: number;
+  y: number;
+}
 
 interface TourbillonStage3DProps {
   config: WatchConfiguration;
@@ -34,6 +49,21 @@ interface TourbillonStage3DProps {
   pusherBottomPulseCount: number;
   theme: ThemeMode;
   focusedLayer?: number | null;
+  magnetLabActive?: boolean;
+  magnetDistanceCm?: number;
+  hairspringMaterial?: BenchHairspringMaterial;
+  magneticFluxGauss?: number;
+  magneticSpasmIntensity?: number;
+  isMagnetized?: boolean;
+  mainspringCoilTightness?: number;
+  onDirectCrownWind?: (turns: number) => void;
+  onDirectPusherTop?: () => void;
+  onDirectPusherBottom?: () => void;
+  onMagnetDistanceChange?: (distanceCm: number) => void;
+  onHoverTargetChange?: (hover: StageHoverInfo | null) => void;
+  onCanvasReady?: (canvas: HTMLCanvasElement | null) => void;
+  onTourbillonAnchorUpdate?: (anchor: ProjectedAnchor2D) => void;
+  onGravityTiltChange?: (tiltDeg: number) => void;
 }
 
 interface CameraTargetState {
@@ -49,6 +79,11 @@ const CAMERA_PRESETS: Record<CameraPresetId, { pos: [number, number, number]; lo
   exploded: { pos: [6.2, 1.85, 7.35], look: [0, -0.05, 0.25] },
   lume: { pos: [0.85, -0.35, 7.2], look: [0, -0.05, 0] },
   flatlay: { pos: [0, 0, 8.3], look: [0, 0, 0] },
+};
+
+const MAGNET_LAB_CAMERA: { pos: [number, number, number]; look: [number, number, number] } = {
+  pos: [0.35, -0.35, 11.8],
+  look: [0.22, -0.22, 0],
 };
 
 /**
@@ -208,6 +243,27 @@ function createBreguetHairspringGeometry(
 }
 
 /**
+ * Creates a flat 3D metallic spiral Nivaflex mainspring coil seated inside the open-worked barrel.
+ */
+function createMainspringSpiralGeometry(
+  turns = 6.2,
+  minR = 0.1,
+  maxR = 0.42,
+  tubeR = 0.013,
+): THREE.TubeGeometry {
+  const pts: THREE.Vector3[] = [];
+  const steps = 140;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const a = t * turns * Math.PI * 2;
+    const r = minR + (maxR - minR) * t;
+    pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  return new THREE.TubeGeometry(curve, 140, tubeR, 6, false);
+}
+
+/**
  * Creates domed sapphire lens geometry (convex profile facing +Z).
  */
 function createSapphireDomeGeometry(radius: number, domeHeight: number): THREE.LatheGeometry {
@@ -237,6 +293,21 @@ export function TourbillonStage3D({
   pusherBottomPulseCount,
   theme,
   focusedLayer = null,
+  magnetLabActive = false,
+  magnetDistanceCm = 8.0,
+  hairspringMaterial = 'nivarox-steel',
+  magneticFluxGauss = 0,
+  magneticSpasmIntensity = 0,
+  isMagnetized = false,
+  mainspringCoilTightness = 0.85,
+  onDirectCrownWind,
+  onDirectPusherTop,
+  onDirectPusherBottom,
+  onMagnetDistanceChange,
+  onHoverTargetChange,
+  onCanvasReady,
+  onTourbillonAnchorUpdate,
+  onGravityTiltChange,
 }: TourbillonStage3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
@@ -252,6 +323,21 @@ export function TourbillonStage3D({
     chronoElapsedMs,
     theme,
     focusedLayer,
+    magnetLabActive,
+    magnetDistanceCm,
+    hairspringMaterial,
+    magneticFluxGauss,
+    magneticSpasmIntensity,
+    isMagnetized,
+    mainspringCoilTightness,
+    onDirectCrownWind,
+    onDirectPusherTop,
+    onDirectPusherBottom,
+    onMagnetDistanceChange,
+    onHoverTargetChange,
+    onCanvasReady,
+    onTourbillonAnchorUpdate,
+    onGravityTiltChange,
   });
   livePropsRef.current = {
     config,
@@ -263,6 +349,21 @@ export function TourbillonStage3D({
     chronoElapsedMs,
     theme,
     focusedLayer,
+    magnetLabActive,
+    magnetDistanceCm,
+    hairspringMaterial,
+    magneticFluxGauss,
+    magneticSpasmIntensity,
+    isMagnetized,
+    mainspringCoilTightness,
+    onDirectCrownWind,
+    onDirectPusherTop,
+    onDirectPusherBottom,
+    onMagnetDistanceChange,
+    onHoverTargetChange,
+    onCanvasReady,
+    onTourbillonAnchorUpdate,
+    onGravityTiltChange,
   };
 
   // Tactile mechanical pulse animation states
@@ -299,7 +400,7 @@ export function TourbillonStage3D({
   // Dynamic material & scene update hooks stored in ref
   const sceneUpdaterRef = useRef<{
     applyAppearance: (cfg: WatchConfiguration, isLume: boolean, currentTheme: ThemeMode) => void;
-    setCameraGoal: (preset: CameraPresetId) => void;
+    setCameraGoal: (preset: CameraPresetId, isMagnetLab?: boolean) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -307,8 +408,8 @@ export function TourbillonStage3D({
   }, [config, lumeNight, theme]);
 
   useEffect(() => {
-    sceneUpdaterRef.current?.setCameraGoal(cameraPreset);
-  }, [cameraPreset]);
+    sceneUpdaterRef.current?.setCameraGoal(cameraPreset, magnetLabActive);
+  }, [cameraPreset, magnetLabActive]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -333,10 +434,15 @@ export function TourbillonStage3D({
     renderer.toneMappingExposure = 1.18;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.replaceChildren(renderer.domElement);
+    livePropsRef.current.onCanvasReady?.(renderer.domElement);
 
     const scene = new THREE.Scene();
     const envMap = buildWatchAtelierEnvironment(renderer);
     scene.environment = envMap;
+
+    // 3D Sculpted Neodymium Horseshoe Magnet Assembly (visible in Magnet Lab mode)
+    const magnetAssembly = createHorseshoeMagnetAssembly();
+    scene.add(magnetAssembly.group);
 
     const camera = new THREE.PerspectiveCamera(
       34,
@@ -617,6 +723,30 @@ export function TourbillonStage3D({
     crownRubyCap.position.x = 0.27;
     crownGroup.add(crownRubyCap);
 
+    // Subtle pulsing champagne-gold raycast halo + hit sphere on 3H Fluted Crown
+    const crownHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xe8c97e,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const crownHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.016, 10, 36),
+      crownHaloMat,
+    );
+    crownHalo.rotation.y = Math.PI / 2;
+    crownHalo.position.x = 0.16;
+    crownGroup.add(crownHalo);
+
+    const crownHitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 14, 14),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    crownHitMesh.position.x = 0.16;
+    crownHitMesh.userData.interactiveId = 'crown';
+    crownGroup.add(crownHitMesh);
+
     // Crown Guards
     const guardGeo = new THREE.BoxGeometry(0.28, 0.18, 0.26);
     const topGuard = new THREE.Mesh(guardGeo, caseMetalMat);
@@ -627,8 +757,29 @@ export function TourbillonStage3D({
     botGuard.rotation.z = 0.22;
     layer0Case.add(topGuard, botGuard);
 
-    // Twin Chronograph Pushers (2 o'clock & 4 o'clock)
-    const createPusher = (angleRad: number) => {
+    // Twin Chronograph Pushers (2 o'clock & 4 o'clock) with raycast gold halos
+    const pusherHitMeshes: THREE.Mesh[] = [];
+    const pusherHaloMats: Record<'pusher-top' | 'pusher-bottom', THREE.MeshBasicMaterial> = {
+      'pusher-top': new THREE.MeshBasicMaterial({
+        color: 0xe8c97e,
+        transparent: true,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      'pusher-bottom': new THREE.MeshBasicMaterial({
+        color: 0xe8c97e,
+        transparent: true,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    };
+
+    const createPusher = (
+      angleRad: number,
+      interactiveId: 'pusher-top' | 'pusher-bottom',
+    ) => {
       const holder = new THREE.Group();
       holder.rotation.z = angleRad;
       const collar = new THREE.Mesh(
@@ -656,12 +807,29 @@ export function TourbillonStage3D({
       accentBand.position.set(2.12, 0, -0.02);
       piston.add(accentBand);
 
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.215, 0.014, 10, 32),
+        pusherHaloMats[interactiveId],
+      );
+      halo.rotation.y = Math.PI / 2;
+      halo.position.set(2.17, 0, -0.02);
+      piston.add(halo);
+
+      const hitSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 12, 12),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      hitSphere.position.set(2.14, 0, -0.02);
+      hitSphere.userData.interactiveId = interactiveId;
+      piston.add(hitSphere);
+      pusherHitMeshes.push(hitSphere);
+
       holder.add(piston);
       layer0Case.add(holder);
       return piston;
     };
-    const topPusherPiston = createPusher(0.5); // 2 o'clock (Start / Pause)
-    const bottomPusherPiston = createPusher(-0.5); // 4 o'clock (Split / Reset)
+    const topPusherPiston = createPusher(0.5, 'pusher-top'); // 2 o'clock (Start / Stop)
+    const bottomPusherPiston = createPusher(-0.5, 'pusher-bottom'); // 4 o'clock (Flyback Reset)
 
     // Exhibition Caseback (with dynamic CanvasTexture showing Engraving + Serial!)
     let casebackTexture: THREE.CanvasTexture | null = null;
@@ -812,22 +980,38 @@ export function TourbillonStage3D({
     layer1GearTrain.add(leftFlankBridge, rightFlankBridge);
 
     // Meshed Animated Gears!
-    // 1. Mainspring Barrel (12 o'clock)
+    // 1. Mainspring Barrel (12 o'clock) — Open-Worked Barrel revealing Coiling 3D Nivaflex Mainspring!
     const barrelMesh = new THREE.Mesh(
-      createGearGeometry(34, 0.56, 0.49, 0.18, 0.07, 6),
+      createGearGeometry(34, 0.56, 0.49, 0.16, 0.07, 6),
       rhodiumGearMat,
     );
     barrelMesh.position.set(0, 0.72, -0.06);
     layer1GearTrain.add(barrelMesh);
 
-    // Golden mainspring drum inner core
+    // Recessed dark barrel housing behind the visible coiling spring
     const barrelDrum = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.36, 0.36, 0.055, 32),
-      brassGearMat,
+      new THREE.CylinderGeometry(0.44, 0.44, 0.032, 32),
+      plateMat,
     );
     barrelDrum.rotation.x = Math.PI / 2;
-    barrelDrum.position.set(0, 0.72, -0.09);
+    barrelDrum.position.set(0, 0.72, -0.105);
     layer1GearTrain.add(barrelDrum);
+
+    // Visible Coiling 3D Nivaflex Mainspring Spiral (tightens visibly as power reserve climbs 0->72h!)
+    const mainspringCoilMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd8b263,
+      emissive: 0x3b2a0c,
+      emissiveIntensity: 0.18,
+      metalness: 0.94,
+      roughness: 0.18,
+      clearcoat: 0.65,
+    });
+    const mainspringCoilMesh = new THREE.Mesh(
+      createMainspringSpiralGeometry(6.2, 0.095, 0.41, 0.0135),
+      mainspringCoilMat,
+    );
+    mainspringCoilMesh.position.set(0, 0.72, -0.082);
+    layer1GearTrain.add(mainspringCoilMesh);
 
     // 2. Center Wheel (0, 0)
     const centerWheelMesh = new THREE.Mesh(
@@ -1014,13 +1198,48 @@ export function TourbillonStage3D({
       balanceWheelGroup.add(weight);
     }
 
-    // Spiral Breguet Hairspring (blued steel, breathes radially!)
+    // Hairspring Alloy PBR Materials (Nivarox Blued Steel vs Iridescent Silicon Spiromax Si)
+    const nivaroxHairspringMat = new THREE.MeshPhysicalMaterial({
+      color: 0x2563eb,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      metalness: 0.9,
+      roughness: 0.16,
+      clearcoat: 0.75,
+    });
+
+    const siliconHairspringMat = new THREE.MeshPhysicalMaterial({
+      color: 0x6366f1,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 0.45,
+      metalness: 0.72,
+      roughness: 0.1,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+    });
+
+    // Spiral Breguet Hairspring (switches material live between Nivarox Steel & Silicon Spiromax!)
     const hairspringMesh = new THREE.Mesh(
       createBreguetHairspringGeometry(4.5, 0.055, 0.25, 0.0085),
-      bluedScrewMat,
+      nivaroxHairspringMat,
     );
     hairspringMesh.position.z = 0.038;
     tourbillonCageGroup.add(hairspringMesh);
+
+    // Subtle Tourbillon Magnetic Field Status Ring (Crimson alarm when magnetized, Emerald shield on Si-14)
+    const tourbMagneticAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const tourbMagneticAuraRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.026, 12, 48),
+      tourbMagneticAuraMat,
+    );
+    tourbMagneticAuraRing.position.z = 0.05;
+    tourbillonAnchor.add(tourbMagneticAuraRing);
 
     // 15-Tooth Escape Wheel inside lower cage
     const escapeWheelMesh = new THREE.Mesh(
@@ -1412,8 +1631,8 @@ export function TourbillonStage3D({
     };
     const camCurrentLook = new THREE.Vector3(...initialCam.look);
 
-    const setCameraGoal = (preset: CameraPresetId) => {
-      const target = CAMERA_PRESETS[preset];
+    const setCameraGoal = (preset: CameraPresetId, isMagnetLab = false) => {
+      const target = isMagnetLab ? MAGNET_LAB_CAMERA : CAMERA_PRESETS[preset];
       camGoal.pos.set(...target.pos);
       camGoal.look.set(...target.look);
     };
@@ -1424,47 +1643,155 @@ export function TourbillonStage3D({
       livePropsRef.current.lumeNight,
       livePropsRef.current.theme,
     );
+    if (livePropsRef.current.magnetLabActive) {
+      setCameraGoal(livePropsRef.current.cameraPreset, true);
+    }
 
-    // Pointer Drag 360° Interactive Orbit on Watch Root
-    let dragging = false;
+    // Direct 3D Raycast + 360° Orbit Pointer Controller
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const watchHitMeshes: THREE.Object3D[] = [crownHitMesh, ...pusherHitMeshes];
+
+    type DragMode = 'none' | 'orbit' | 'crown' | 'magnet' | 'pusher-top' | 'pusher-bottom';
+    let dragMode: DragMode = 'none';
+    let hoveredTarget: InteractiveTargetId | null = null;
+    let downX = 0;
+    let downY = 0;
     let lastX = 0;
     let lastY = 0;
+    let crownDragAccumPx = 0;
+    let crownWoundDuringDrag = false;
     let orbitTargetYaw = 0;
     let orbitTargetPitch = 0;
     let orbitYaw = 0;
     let orbitPitch = 0;
 
+    const raycastInteractive = (clientX: number, clientY: number): InteractiveTargetId | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const targets = livePropsRef.current.magnetLabActive
+        ? [magnetAssembly.hitMesh, ...watchHitMeshes]
+        : watchHitMeshes;
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return null;
+      const id = hits[0].object.userData.interactiveId as InteractiveTargetId | undefined;
+      return id ?? null;
+    };
+
+    const updateCursor = (target: InteractiveTargetId | null, activeDrag: DragMode) => {
+      if (activeDrag === 'magnet' || target === 'magnet') {
+        renderer.domElement.style.cursor = 'ew-resize';
+      } else if (activeDrag === 'crown' || target === 'crown') {
+        renderer.domElement.style.cursor = 'ns-resize';
+      } else if (target === 'pusher-top' || target === 'pusher-bottom') {
+        renderer.domElement.style.cursor = 'pointer';
+      } else if (activeDrag === 'orbit') {
+        renderer.domElement.style.cursor = 'grabbing';
+      } else {
+        renderer.domElement.style.cursor = 'grab';
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      dragging = true;
+      downX = e.clientX;
+      downY = e.clientY;
       lastX = e.clientX;
       lastY = e.clientY;
+      crownDragAccumPx = 0;
+      crownWoundDuringDrag = false;
+
+      const hit = raycastInteractive(e.clientX, e.clientY);
+      if (hit === 'magnet') {
+        dragMode = 'magnet';
+      } else if (hit === 'crown') {
+        dragMode = 'crown';
+      } else if (hit === 'pusher-top') {
+        dragMode = 'pusher-top';
+      } else if (hit === 'pusher-bottom') {
+        dragMode = 'pusher-bottom';
+      } else {
+        dragMode = 'orbit';
+      }
+      updateCursor(hit, dragMode);
       renderer.domElement.setPointerCapture?.(e.pointerId);
     };
+
     const onPointerMove = (e: PointerEvent) => {
-      if (!dragging) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+
+      if (dragMode === 'none') {
+        const hit = raycastInteractive(e.clientX, e.clientY);
+        hoveredTarget = hit;
+        updateCursor(hit, 'none');
+        livePropsRef.current.onHoverTargetChange?.(
+          hit ? { target: hit, x: e.clientX - rect.left, y: e.clientY - rect.top } : null,
+        );
+        return;
+      }
+
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      orbitTargetYaw += dx * 0.0085;
-      orbitTargetPitch = Math.max(-1.1, Math.min(1.1, orbitTargetPitch + dy * 0.0075));
+
+      if (dragMode === 'orbit') {
+        orbitTargetYaw += dx * 0.0085;
+        orbitTargetPitch = Math.max(-1.1, Math.min(1.1, orbitTargetPitch + dy * 0.0075));
+      } else if (dragMode === 'crown') {
+        // Dragging vertically directly winds the 3D fluted crown!
+        crownGroup.rotation.x -= dy * 0.065;
+        crownDragAccumPx += Math.abs(dy);
+        if (crownDragAccumPx >= 18) {
+          const turns = Math.floor(crownDragAccumPx / 18);
+          crownDragAccumPx -= turns * 18;
+          crownWoundDuringDrag = true;
+          livePropsRef.current.onDirectCrownWind?.(turns);
+        }
+      } else if (dragMode === 'magnet') {
+        // Dragging right brings magnet closer (0.5 cm), dragging left pulls away (15.0 cm)
+        const currentCm = livePropsRef.current.magnetDistanceCm;
+        const deltaCm = -dx * 0.055;
+        const nextCm = Math.max(0.5, Math.min(15.0, Number((currentCm + deltaCm).toFixed(2))));
+        livePropsRef.current.onMagnetDistanceChange?.(nextCm);
+      }
     };
+
     const onPointerUp = (e: PointerEvent) => {
-      dragging = false;
+      const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dragMode === 'crown' && !crownWoundDuringDrag && moveDist < 8) {
+        livePropsRef.current.onDirectCrownWind?.(1);
+      } else if (dragMode === 'pusher-top' && moveDist < 12) {
+        livePropsRef.current.onDirectPusherTop?.();
+      } else if (dragMode === 'pusher-bottom' && moveDist < 12) {
+        livePropsRef.current.onDirectPusherBottom?.();
+      }
+      dragMode = 'none';
+      updateCursor(hoveredTarget, 'none');
       renderer.domElement.releasePointerCapture?.(e.pointerId);
+    };
+
+    const onPointerLeave = () => {
+      if (dragMode === 'none') {
+        hoveredTarget = null;
+        livePropsRef.current.onHoverTargetChange?.(null);
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     // Reset manual orbit subtly when switching camera presets
     const origSetCamGoal = setCameraGoal;
-    sceneUpdaterRef.current.setCameraGoal = (preset) => {
+    sceneUpdaterRef.current.setCameraGoal = (preset, isMagnetLab = false) => {
       orbitTargetYaw = 0;
       orbitTargetPitch = 0;
-      origSetCamGoal(preset);
+      origSetCamGoal(preset, isMagnetLab);
     };
 
     // IntersectionObserver GPU Throttle when scrolled out of viewport
@@ -1502,6 +1829,10 @@ export function TourbillonStage3D({
     // Seed initial clock time at iconic haute horlogerie 10:10:35 (shows hands symmetrically framing the 6 o'clock tourbillon!)
     let simTimeSec = 10 * 3600 + 10 * 60 + 35;
     let smoothExplode = livePropsRef.current.explodeProgress;
+    let smoothCoilTightness = livePropsRef.current.mainspringCoilTightness;
+    let lastReportedTilt = -1;
+    let lastAnchorReportMs = 0;
+    const tourbWorldPos = new THREE.Vector3();
 
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
@@ -1515,6 +1846,7 @@ export function TourbillonStage3D({
 
       const props = livePropsRef.current;
       const pulse = pulseStateRef.current;
+      const realOscTime = now / 1000;
 
       // Advance mechanical clock with Time-Warp (1x / 60x / 3600x)
       if (props.powerReserveHours > 0.1) {
@@ -1548,8 +1880,6 @@ export function TourbillonStage3D({
         (pulse.columnWheelStep - columnWheelGroup.rotation.z) * Math.min(1, dt * 12);
 
       // Compute exact coupled horological kinematics
-      // Note: Keep balance wheel oscillating visibly at real 4Hz/5Hz even during 60x/3600x warp so it doesn't strobe
-      const realOscTime = now / 1000;
       const angles = computeMovementAngles({
         calibreId: props.config.calibreId,
         simTimeSec,
@@ -1565,17 +1895,64 @@ export function TourbillonStage3D({
         powerReserveHours: props.powerReserveHours,
       });
 
-      // Apply rotations to 3D horological assemblies
+      // Switch Hairspring PBR material live (Nivarox Blued Steel vs Iridescent Silicon Spiromax Si)
+      const isSilicon = props.hairspringMaterial === 'silicon-spiromax';
+      const targetHairspringMat = isSilicon ? siliconHairspringMat : nivaroxHairspringMat;
+      if (hairspringMesh.material !== targetHairspringMat) {
+        hairspringMesh.material = targetHairspringMat;
+      }
+
+      // Apply rotations to 3D horological assemblies + Magnetic Balance Spasm Physics!
       tourbillonCageGroup.rotation.z = angles.tourbillonCageRad;
-      balanceWheelGroup.rotation.z = oscAngles.balanceWheelRad;
-      hairspringMesh.scale.set(
-        oscAngles.hairspringScale,
-        oscAngles.hairspringScale,
-        1,
-      );
+      const spasm = props.isMagnetized ? props.magneticSpasmIntensity : 0;
+      if (spasm > 0.02 && props.powerReserveHours > 0.1) {
+        // Ferromagnetic Nivarox coil-sticking: clipped amplitude + rapid erratic double-beat shudder
+        const chaoticBurst =
+          Math.sin(realOscTime * 46) * 0.24 +
+          Math.sin(realOscTime * 97) * 0.15 +
+          Math.cos(realOscTime * 131) * 0.09;
+        balanceWheelGroup.rotation.z =
+          oscAngles.balanceWheelRad * (1 - spasm * 0.36) + chaoticBurst * spasm;
+        const spasmScale =
+          oscAngles.hairspringScale + Math.sin(realOscTime * 79) * 0.055 * spasm;
+        hairspringMesh.scale.set(spasmScale, spasmScale, 1);
+        hairspringMesh.rotation.z = Math.sin(realOscTime * 61) * 0.28 * spasm;
+        nivaroxHairspringMat.emissive.setHex(0xe11d48);
+        nivaroxHairspringMat.emissiveIntensity = 0.25 + 0.55 * spasm * (0.5 + 0.5 * Math.sin(realOscTime * 16));
+      } else {
+        balanceWheelGroup.rotation.z = oscAngles.balanceWheelRad;
+        hairspringMesh.scale.set(
+          oscAngles.hairspringScale,
+          oscAngles.hairspringScale,
+          1,
+        );
+        hairspringMesh.rotation.z = 0;
+        nivaroxHairspringMat.emissiveIntensity = 0;
+      }
       escapeWheelMesh.rotation.z = oscAngles.escapeWheelRad;
 
+      // Tourbillon magnetic status aura ring (crimson alarm on magnetized Nivarox; calm emerald shield on Silicon)
+      if (props.magnetLabActive && props.isMagnetized) {
+        tourbMagneticAuraMat.color.setHex(0xf43f5e);
+        tourbMagneticAuraMat.opacity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(realOscTime * 10));
+      } else if (props.magnetLabActive && isSilicon && props.magneticFluxGauss >= 800) {
+        tourbMagneticAuraMat.color.setHex(0x10b981);
+        tourbMagneticAuraMat.opacity = 0.26 + 0.16 * Math.sin(realOscTime * 4);
+      } else {
+        tourbMagneticAuraMat.opacity = 0;
+      }
+
+      // Open-worked Barrel & Visibly Coiling 3D Nivaflex Mainspring!
       barrelMesh.rotation.z = angles.mainspringBarrelRad;
+      smoothCoilTightness +=
+        (props.mainspringCoilTightness - smoothCoilTightness) * Math.min(1, dt * 6.5);
+      const coilScale = 1.04 - smoothCoilTightness * 0.24;
+      mainspringCoilMesh.scale.set(coilScale, coilScale, 1);
+      mainspringCoilMesh.rotation.z =
+        angles.mainspringBarrelRad * 1.45 + smoothCoilTightness * Math.PI * 1.6;
+      mainspringCoilMat.emissiveIntensity =
+        0.16 + (pulse.windVelocity > 0.2 ? Math.min(0.65, pulse.windVelocity * 0.06) : 0);
+
       centerWheelMesh.rotation.z = angles.centerWheelRad;
       thirdWheelMesh.rotation.z = angles.thirdWheelRad;
       fourthWheelMesh.rotation.z = angles.fourthWheelRad;
@@ -1586,6 +1963,25 @@ export function TourbillonStage3D({
       rattrapanteHandPivot.rotation.z = angles.chronoSecondsRad * 0.94;
       chronoMinutesPivot.rotation.z = angles.chronoMinutesRad;
       powerReserveNeedlePivot.rotation.z = angles.powerReserveNeedleRad;
+
+      // Subtle glowing champagne-gold pulse on interactive 3D Crown & Pusher halos
+      const haloPulse = 0.24 + 0.18 * (0.5 + 0.5 * Math.sin(realOscTime * 2.8));
+      crownHaloMat.opacity = hoveredTarget === 'crown' || dragMode === 'crown' ? 0.92 : haloPulse + 0.08;
+      pusherHaloMats['pusher-top'].opacity =
+        hoveredTarget === 'pusher-top' || pulse.topPusherDepress > 0.05 ? 0.92 : haloPulse;
+      pusherHaloMats['pusher-bottom'].opacity =
+        hoveredTarget === 'pusher-bottom' || pulse.bottomPusherDepress > 0.05 ? 0.92 : haloPulse;
+
+      // Update 3D Sculpted Horseshoe Neodymium Magnet & Animated Cyan Flux Lines
+      magnetAssembly.updateVisuals({
+        active: props.magnetLabActive,
+        distanceCm: props.magnetDistanceCm,
+        fluxGauss: props.magneticFluxGauss,
+        isMagnetized: props.isMagnetized,
+        timeSec: realOscTime,
+        dt,
+        hovered: hoveredTarget === 'magnet' || dragMode === 'magnet',
+      });
 
       // Smooth 7-Layer Exploded Calibre Separation
       smoothExplode += (props.explodeProgress - smoothExplode) * Math.min(1, dt * 7.5);
@@ -1619,16 +2015,39 @@ export function TourbillonStage3D({
       // Gentle ambient museum levitation + smooth orbit drag damping
       orbitYaw += (orbitTargetYaw - orbitYaw) * Math.min(1, dt * 8);
       orbitPitch += (orbitTargetPitch - orbitPitch) * Math.min(1, dt * 8);
-      const idleSway = dragging ? 0 : Math.sin(now * 0.00055) * 0.045;
+      const isManualDrag = dragMode !== 'none';
+      const idleSway = isManualDrag ? 0 : Math.sin(now * 0.00055) * 0.045;
       watchRoot.rotation.y = orbitYaw + idleSway;
       watchRoot.rotation.x = orbitPitch + Math.cos(now * 0.00045) * 0.018;
 
-      // Smooth camera transition across all 7 macro presets
+      // Report gravity tilt angle (0..90 deg) when user orbits the watch
+      const tiltDeg = Math.round(
+        Math.min(90, (Math.hypot(orbitYaw, orbitPitch) / 1.1) * 90),
+      );
+      if (Math.abs(tiltDeg - lastReportedTilt) >= 3) {
+        lastReportedTilt = tiltDeg;
+        props.onGravityTiltChange?.(tiltDeg);
+      }
+
+      // Smooth camera transition across all 7 macro presets + Magnet Lab view
       camera.position.lerp(camGoal.pos, Math.min(1, dt * 5.2));
       camCurrentLook.lerp(camGoal.look, Math.min(1, dt * 5.2));
       camera.lookAt(camCurrentLook);
 
       renderer.render(scene, camera);
+
+      // Periodically project 6 o'clock Tourbillon world center to 2D CSS coords (for 10x Loupe snap target!)
+      if (props.onTourbillonAnchorUpdate && now - lastAnchorReportMs > 180) {
+        lastAnchorReportMs = now;
+        tourbillonAnchor.getWorldPosition(tourbWorldPos);
+        tourbWorldPos.project(camera);
+        const w = container.clientWidth || 800;
+        const h = container.clientHeight || 560;
+        props.onTourbillonAnchorUpdate({
+          x: (tourbWorldPos.x * 0.5 + 0.5) * w,
+          y: (-tourbWorldPos.y * 0.5 + 0.5) * h,
+        });
+      }
     };
 
     // Render immediate first frame so initial screenshot is sharp even before next RAF
@@ -1644,8 +2063,11 @@ export function TourbillonStage3D({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
 
+      livePropsRef.current.onCanvasReady?.(null);
       sceneUpdaterRef.current = null;
+      magnetAssembly.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -1657,6 +2079,8 @@ export function TourbillonStage3D({
           }
         }
       });
+      nivaroxHairspringMat.dispose();
+      siliconHairspringMat.dispose();
       casebackTexture?.dispose();
       genevaTex.dispose();
       forgedCarbonTex.dispose();

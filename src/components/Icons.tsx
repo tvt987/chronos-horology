@@ -198,3 +198,24 @@ export function TrendChartIcon({ className = 'h-4 w-4' }: IconProps) {
     </svg>
   );
 }
+
+export function LoupeIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <circle cx="11" cy="11" r="3.5" strokeDasharray="2.2 2" />
+      <path d="M16.2 16.2L21 21" strokeLinecap="round" />
+      <path d="M11 7.5v1.6M11 12.9v1.6M7.5 11h1.6M12.9 11h1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function FlybackIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+      <path d="M3 12a9 9 0 113.2 6.9" strokeLinecap="round" />
+      <path d="M3 4v6h6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12 7v5l3.5 2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

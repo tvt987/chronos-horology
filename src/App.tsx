@@ -3,13 +3,9 @@ import { CalibreSpecsSection } from './components/CalibreSpecsSection';
 import {
   CrestIcon,
   DocumentIcon,
-  FlagIcon,
   LayersIcon,
   MoonIcon,
-  PauseIcon,
-  PlayIcon,
   QrIcon,
-  ResetIcon,
   SoundOffIcon,
   SoundOnIcon,
   SunIcon,
@@ -39,7 +35,6 @@ import {
 import { escapementSynth } from './engines/escapementSynth';
 import {
   computeCoscAudit,
-  formatChronoTime,
   recordChronographLap,
   windMainspring,
 } from './engines/horologyEngine';
@@ -48,6 +43,7 @@ import {
   getCalibreAnatomyLayer,
   resolveLayerFromExplode,
 } from './engines/timegrapherEngine';
+import type { FlybackChronoStatus } from './engines/watchmakerBenchEngine';
 import type {
   CameraPresetId,
   ChronographLap,
@@ -61,8 +57,8 @@ import type {
 } from './types/horology';
 import { downloadTextFile } from './utils/fileExport';
 
-// Code-split heavy 3D WebGL stage, Witschi Timegrapher canvas, COSC Lab, v3.0 Isochronism/Provenance labs & modals
-const TourbillonStage3D = lazy(() => import('./scene/TourbillonStage3D'));
+// Code-split heavy v4.0 3D Master Watchmaker Workbench (Three.js + Loupe + Magnet Lab), Witschi Timegrapher, COSC/Isochronism/Provenance labs & modals
+const WatchmakerStageWorkbench = lazy(() => import('./scene/WatchmakerStageWorkbench'));
 const WatchmakerTimegrapher = lazy(() => import('./components/WatchmakerTimegrapher'));
 const ChronometerLab = lazy(() => import('./components/ChronometerLab'));
 const IsochronismTorqueLab = lazy(() => import('./components/IsochronismTorqueLab'));
@@ -79,8 +75,6 @@ const CAMERA_ORDER: CameraPresetId[] = [
   'lume',
   'flatlay',
 ];
-
-const WARP_SPEEDS: TimeWarpSpeed[] = [1, 60, 3600];
 
 export function App() {
   const [language, setLanguage] = useState<Language>('en');
@@ -102,8 +96,9 @@ export function App() {
   const [temperatureC, setTemperatureC] = useState<ThermalChamberC>(23);
   const [windPulseCount, setWindPulseCount] = useState(0);
 
-  // Chronograph Stopwatch State
-  const [chronoRunning, setChronoRunning] = useState(false);
+  // Flyback Chronograph Stopwatch State (IDLE / RUNNING / STOPPED)
+  const [chronoStatus, setChronoStatus] = useState<FlybackChronoStatus>('IDLE');
+  const chronoRunning = chronoStatus === 'RUNNING';
   const [chronoElapsedMs, setChronoElapsedMs] = useState(0);
   const [laps, setLaps] = useState<ChronographLap[]>([]);
   const [pusherTopPulse, setPusherTopPulse] = useState(0);
@@ -229,38 +224,73 @@ export function App() {
     escapementSynth.playCrownClick();
   };
 
-  const handleChronoToggle = () => {
+  const handleCrownWindTurns = useCallback(
+    (turns = 1) => {
+      const addHours = Math.max(0.5, turns) * 3.5;
+      setPowerReserveHours((prev) => windMainspring(config.calibreId, prev, addHours));
+      setWindPulseCount((c) => c + 1);
+      escapementSynth.playCrownClick();
+    },
+    [config.calibreId],
+  );
+
+  const handleChronoToggle = useCallback(() => {
     setPusherTopPulse((c) => c + 1);
     escapementSynth.playPusherClick();
-    if (chronoRunning) {
-      chronoBaseMsRef.current = chronoElapsedMs;
-      setChronoRunning(false);
-    } else {
-      chronoBaseMsRef.current = chronoElapsedMs;
-      setChronoRunning(true);
-    }
-  };
+    setChronoStatus((prev) => {
+      if (prev === 'RUNNING') {
+        const captured =
+          chronoAnchorRef.current !== null
+            ? chronoBaseMsRef.current + (performance.now() - chronoAnchorRef.current)
+            : chronoBaseMsRef.current;
+        chronoBaseMsRef.current = captured;
+        chronoAnchorRef.current = null;
+        setChronoElapsedMs(captured);
+        return 'STOPPED';
+      }
+      return 'RUNNING';
+    });
+  }, []);
 
-  const handleChronoLap = () => {
+  const handleChronoLap = useCallback(() => {
     setPusherBottomPulse((c) => c + 1);
     escapementSynth.playPusherClick();
-    if (chronoElapsedMs > 0 || chronoRunning) {
-      const current = chronoRunning && chronoAnchorRef.current !== null
+    const current =
+      chronoStatus === 'RUNNING' && chronoAnchorRef.current !== null
         ? chronoBaseMsRef.current + (performance.now() - chronoAnchorRef.current)
-        : chronoElapsedMs;
+        : chronoBaseMsRef.current;
+    if (current > 0 || chronoStatus === 'RUNNING') {
       setLaps((prev) => recordChronographLap(prev, Math.max(10, current)));
     }
-  };
+  }, [chronoStatus]);
 
-  const handleChronoReset = () => {
+  // 4H Flyback Reset Pusher:
+  // - While RUNNING: records split & instantaneously snaps to 00:00.0 while STAYING RUNNING (Geneva Flyback!)
+  // - While STOPPED: resets cleanly to IDLE at 00:00.0 and clears laps
+  const handleChronoFlybackReset = useCallback(() => {
     setPusherBottomPulse((c) => c + 1);
     escapementSynth.playPusherClick();
-    setChronoRunning(false);
-    chronoBaseMsRef.current = 0;
-    chronoAnchorRef.current = null;
-    setChronoElapsedMs(0);
-    setLaps([]);
-  };
+    setChronoStatus((prev) => {
+      if (prev === 'RUNNING') {
+        const current =
+          chronoAnchorRef.current !== null
+            ? chronoBaseMsRef.current + (performance.now() - chronoAnchorRef.current)
+            : chronoBaseMsRef.current;
+        if (current >= 50) {
+          setLaps((prevLaps) => recordChronographLap(prevLaps, Math.round(current)));
+        }
+        chronoBaseMsRef.current = 0;
+        chronoAnchorRef.current = performance.now();
+        setChronoElapsedMs(0);
+        return 'RUNNING';
+      }
+      chronoBaseMsRef.current = 0;
+      chronoAnchorRef.current = null;
+      setChronoElapsedMs(0);
+      setLaps([]);
+      return 'IDLE';
+    });
+  }, []);
 
   const handleSaveToVault = () => {
     const entry = createVaultBuild(config, coscReport);
@@ -487,170 +517,42 @@ export function App() {
                     className="pointer-events-none absolute top-1/2 right-1.5 z-20 h-px w-2 -translate-y-1/2 bg-[#d8b263]/75"
                   />
 
-                  {/* Velvet-Emerald Interior Vitrine Stage */}
-                  <div
-                    className={`relative h-[450px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/35 sm:h-[520px] lg:h-[586px] ${
-                      lumeNight ? 'vitrine-stage-lume' : 'vitrine-stage'
-                    }`}
+                  {/* Interactive v4.0 Master Watchmaker 3D Workbench Stage (Code-Split) */}
+                  <Suspense
+                    fallback={
+                      <div className="vitrine-stage flex h-[410px] w-full flex-col items-center justify-center gap-3 rounded-[2px] border border-[#b58931]/35 text-[#d8b263] sm:h-[550px] lg:h-[608px]">
+                        <CrestIcon className="h-9 w-9 animate-pulse" />
+                        <span className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#cfc6b4]">
+                          CALIBRATING GENEVA WATCHMAKER WORKBENCH...
+                        </span>
+                      </div>
+                    }
                   >
-                    {/* 3D WebGL Mechanical Tourbillon Canvas (Code-Split) */}
-                    <Suspense
-                      fallback={
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-[#d8b263]">
-                          <CrestIcon className="h-9 w-9 animate-pulse" />
-                          <span className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#cfc6b4]">
-                            CALIBRATING TOURBILLON STAGE...
-                          </span>
-                        </div>
-                      }
-                    >
-                      <TourbillonStage3D
-                        config={config}
-                        cameraPreset={cameraPreset}
-                        explodeProgress={explodeProgress}
-                        lumeNight={lumeNight}
-                        timeWarp={timeWarp}
-                        powerReserveHours={powerReserveHours}
-                        chronoElapsedMs={chronoElapsedMs}
-                        windPulseCount={windPulseCount}
-                        pusherTopPulseCount={pusherTopPulse}
-                        pusherBottomPulseCount={pusherBottomPulse}
-                        theme={theme}
-                        focusedLayer={explodeProgress > 0.05 ? selectedAnatomyLayer : null}
-                      />
-                    </Suspense>
-
-                    {/* Top Brass & Emerald Instrument Plaque HUD */}
-                    <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex flex-col gap-1">
-                        <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/82 px-2.5 py-1 backdrop-blur-md sm:px-3">
-                          <span className="beat-dot h-2 w-2 rounded-full bg-[#e11d48]" />
-                          <span className="font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb]">
-                            {activeCalibre.code} &bull; {activeCalibre.frequencyVph.toLocaleString('en-US')} VPH
-                          </span>
-                        </div>
-                        <div className="hidden items-center gap-2 self-start rounded-[2px] border border-[#b58931]/25 bg-[#061811]/72 px-2.5 py-0.5 font-mono-tech text-[10px] text-[#c8c0b0] backdrop-blur-sm sm:inline-flex">
-                          <span>{copy.dragHint}</span>
-                          <span className="text-[#b58931]">&bull;</span>
-                          <span className="text-[#e8c97e]">
-                            {powerReserveHours.toFixed(0)}h / {activeCalibre.powerReserveHours}h
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-                        <div className="inline-flex items-center rounded-[2px] border border-[#b58931]/45 bg-[#061811]/82 p-0.5 backdrop-blur-md">
-                          <span className="hidden px-2 font-mono-tech text-[10px] tracking-wider uppercase text-[#c2b9a7] sm:inline">
-                            {copy.timeWarpLabel}
-                          </span>
-                          {WARP_SPEEDS.map((spd) => (
-                            <button
-                              key={spd}
-                              type="button"
-                              onClick={() => setTimeWarp(spd)}
-                              className={`rounded-[1px] px-2 py-1 font-mono-tech text-[10px] font-semibold transition ${
-                                timeWarp === spd
-                                  ? 'bg-[#b58931] text-[#071912]'
-                                  : 'text-[#dfd7c8] hover:text-[#ffffff]'
-                              }`}
-                            >
-                              {spd}x
-                            </button>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          data-testid="lume-night-btn"
-                          onClick={handleToggleLume}
-                          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider backdrop-blur-md transition sm:gap-1.5 sm:px-2.5 ${
-                            lumeNight
-                              ? 'border-[#22d3ee] bg-[#0e7490]/35 text-[#7ef9ff]'
-                              : 'border-[#b58931]/45 bg-[#061811]/82 text-[#e8e1d3] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
-                          }`}
-                        >
-                          <MoonIcon className="h-3.5 w-3.5" />
-                          <span>{copy.lumeNight}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Bottom HUD Overlay: Chronograph Plaque + 7-Layer Exploded Slider */}
-                    <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                      {/* Interactive Chronograph Widget */}
-                      <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/85 px-3 py-2 backdrop-blur-md">
-                        <div className="mr-1">
-                          <span className="block font-mono-tech text-[9px] tracking-[0.18em] uppercase text-[#c7bda9]">
-                            {copy.chronoTitle}
-                          </span>
-                          <span
-                            data-testid="chrono-readout"
-                            className="font-mono-tech text-sm font-bold text-[#f7f3eb]"
-                          >
-                            {formatChronoTime(chronoElapsedMs)}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          data-testid="chrono-start-btn"
-                          onClick={handleChronoToggle}
-                          className={`inline-flex items-center gap-1 rounded-[2px] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold tracking-wider uppercase transition ${
-                            chronoRunning
-                              ? 'bg-[#e11d48] text-white'
-                              : 'bg-[#b58931] text-[#071912] hover:bg-[#d8b263]'
-                          }`}
-                        >
-                          {chronoRunning ? <PauseIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}
-                          <span>{chronoRunning ? copy.chronoPause : copy.chronoStart}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="chrono-lap-btn"
-                          onClick={handleChronoLap}
-                          className="inline-flex items-center gap-1 rounded-[2px] border border-[#b58931]/55 bg-[#0d2b20] px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb] transition hover:border-[#d8b263]"
-                        >
-                          <FlagIcon className="h-3 w-3 text-[#d8b263]" />
-                          <span>{copy.chronoLap}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="chrono-reset-btn"
-                          onClick={handleChronoReset}
-                          aria-label={copy.chronoReset}
-                          className="rounded-[2px] border border-[#b58931]/35 p-1.5 text-[#c7bda9] transition hover:border-[#e11d48] hover:text-[#fb7185]"
-                        >
-                          <ResetIcon className="h-3 w-3" />
-                        </button>
-                      </div>
-
-                      {/* 7-Layer Exploded Calibre Slider */}
-                      <div className="flex items-center gap-3 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/85 px-3.5 py-2 backdrop-blur-md sm:min-w-[240px]">
-                        <LayersIcon className="h-4 w-4 shrink-0 text-[#d8b263]" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between font-mono-tech text-[10px]">
-                            <span className="tracking-wider uppercase text-[#c7bda9]">{copy.explodedLabel}</span>
-                            <span data-testid="explode-pct" className="font-bold text-[#e8c97e]">
-                              {Math.round(explodeProgress * 100)}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            data-testid="explode-slider"
-                            aria-label={copy.explodedLabel}
-                            min={0}
-                            max={1}
-                            step={0.01}
-                            value={explodeProgress}
-                            onChange={(e) => handleExplodeChange(Number(e.target.value))}
-                            className="horology-slider-vitrine mt-1"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                    <WatchmakerStageWorkbench
+                      config={config}
+                      cameraPreset={cameraPreset}
+                      explodeProgress={explodeProgress}
+                      selectedAnatomyLayer={selectedAnatomyLayer}
+                      lumeNight={lumeNight}
+                      timeWarp={timeWarp}
+                      powerReserveHours={powerReserveHours}
+                      chronoElapsedMs={chronoElapsedMs}
+                      chronoStatus={chronoStatus}
+                      windPulseCount={windPulseCount}
+                      pusherTopPulseCount={pusherTopPulse}
+                      pusherBottomPulseCount={pusherBottomPulse}
+                      theme={theme}
+                      language={language}
+                      copy={copy}
+                      onChangeTimeWarp={setTimeWarp}
+                      onToggleLume={handleToggleLume}
+                      onExplodeChange={handleExplodeChange}
+                      onCrownWindTurns={handleCrownWindTurns}
+                      onChronoStartStop={handleChronoToggle}
+                      onChronoFlybackReset={handleChronoFlybackReset}
+                      onChronoSplitLap={handleChronoLap}
+                    />
+                  </Suspense>
                 </div>
 
                 {/* 7 Cinematic Macro Camera Atelier Rail */}

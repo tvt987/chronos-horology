@@ -28,7 +28,8 @@ export default defineConfig({
             (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) &&
             !id.includes('vietQr') &&
             !id.includes('isochronismEngine') &&
-            !id.includes('auctionProvenanceEngine')
+            !id.includes('auctionProvenanceEngine') &&
+            !id.includes('watchmakerBenchEngine')
           ) {
             return 'engines';
           }
