@@ -36,6 +36,7 @@
   --stage-mid: #0d2b20;
   --stage-bottom: #061610;
   --grid-line: rgba(181, 137, 49, 0.065);
+  --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
 }
 
@@ -84,6 +85,7 @@
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
+  overscroll-behavior: contain;
   background-color: var(--bg);
   color: var(--ink);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -93,10 +95,22 @@ body {
   margin: 0;
   min-height: 100vh;
   overflow-x: clip;
+  overscroll-behavior: contain;
   background-color: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+[role="tab"],
+a {
+  transition-timing-function: var(--ease-studio);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 640px;
 }
 
 .font-serif-luxury {
@@ -303,5 +317,23 @@ input[type="range"].horology-slider-vitrine::-moz-range-thumb {
     box-shadow: none !important;
     background: #ffffff !important;
     color: #141210 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .beat-dot {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

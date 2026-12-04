@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  clampFrameDelta,
+  shouldRunRafLoop,
+  subscribeReducedMotion,
+} from '../utils/studioMotion';
 import type { I18nCopy } from '../data/i18n';
 import {
   TIMEGRAPHER_BOUNDS,
@@ -326,31 +331,69 @@ export function WatchmakerTimegrapher({
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resizeCanvas) : null;
     ro?.observe(container);
 
+    let isDisposed = false;
+    let lastMs = performance.now();
+    let scopeClockMs = performance.now();
+    let reducedMotion = false;
+    const unsubReduced = subscribeReducedMotion((reduced) => {
+      reducedMotion = reduced;
+    });
+
+    const loop = (nowMs: number) => {
+      rafId = 0;
+      if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        return;
+      }
+      const dt = clampFrameDelta(nowMs, lastMs, 0.05);
+      lastMs = nowMs;
+      scopeClockMs += dt * 1000 * (reducedMotion ? 0.35 : 1.0);
+      drawFrame(scopeClockMs);
+      if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+
+    const syncLoop = () => {
+      if (isDisposed) return;
+      if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        if (rafId === 0) {
+          lastMs = performance.now();
+          drawFrame(scopeClockMs);
+          rafId = window.requestAnimationFrame(loop);
+        }
+      } else if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const io =
       typeof IntersectionObserver !== 'undefined'
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries[0]?.isIntersecting ?? true;
-              if (isVisible) {
-                drawFrame(performance.now());
-              }
+              syncLoop();
             },
-            { threshold: 0.01 },
+            { threshold: 0.05 },
           )
         : null;
     io?.observe(container);
 
-    const loop = (nowMs: number) => {
-      rafId = window.requestAnimationFrame(loop);
-      if (!isVisible) return;
-      drawFrame(nowMs);
+    const onVisibilityChange = () => {
+      syncLoop();
     };
-    rafId = window.requestAnimationFrame(loop);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    syncLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      isDisposed = true;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       ro?.disconnect();
       io?.disconnect();
+      unsubReduced();
     };
   }, []);
 

@@ -6,6 +6,11 @@ import {
   type BenchHairspringMaterial,
   type BenchTimegrapherTelemetry,
 } from '../engines/watchmakerBenchEngine';
+import {
+  clampFrameDelta,
+  shouldRunRafLoop,
+  subscribeReducedMotion,
+} from '../utils/studioMotion';
 
 interface MiniWitschiOscilloscopeProps {
   telemetry: BenchTimegrapherTelemetry;
@@ -31,11 +36,28 @@ export function MiniWitschiOscilloscope({
   telemetryRef.current = telemetry;
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
     let rafId = 0;
+    let isVisible = true;
+    let isDisposed = false;
+    let reducedMotion = false;
+    let lastMs = performance.now();
+    let scopeTimeSec = 0;
+
+    const unsubReduced = subscribeReducedMotion((reduced) => {
+      reducedMotion = reduced;
+    });
+
     const renderScope = (now: number) => {
-      rafId = window.requestAnimationFrame(renderScope);
-      const canvas = canvasRef.current;
-      if (!canvas) return;
+      rafId = 0;
+      if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        return;
+      }
+      const dt = clampFrameDelta(now, lastMs, 0.05);
+      lastMs = now;
+      scopeTimeSec += dt * (reducedMotion ? 0.35 : 1.0);
       const cssW = canvas.clientWidth || 236;
       const cssH = canvas.clientHeight || 68;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -83,7 +105,7 @@ export function MiniWitschiOscilloscope({
       ctx.restore();
 
       // Generate live dual tick/tock scatter dots
-      const samples = generateBenchWitschiTrace(t, 52, now / 1000);
+      const samples = generateBenchWitschiTrace(t, 52, scopeTimeSec);
       const isAlarm = t.traceMode === 'CRIMSON_MAGNETIZED';
       const isAmber = t.traceMode === 'AMBER_LOW_RESERVE';
       const primaryColor = isAlarm ? '#f43f5e' : isAmber ? '#f59e0b' : '#34d399';
@@ -133,10 +155,52 @@ export function MiniWitschiOscilloscope({
           ctx.fill();
         }
       }
+
+      if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        rafId = window.requestAnimationFrame(renderScope);
+      }
     };
 
-    rafId = window.requestAnimationFrame(renderScope);
-    return () => window.cancelAnimationFrame(rafId);
+    const syncLoop = () => {
+      if (isDisposed) return;
+      if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        if (rafId === 0) {
+          lastMs = performance.now();
+          rafId = window.requestAnimationFrame(renderScope);
+        }
+      } else if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+              syncLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(canvas);
+
+    const onVisibilityChange = () => {
+      syncLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    syncLoop();
+
+    return () => {
+      isDisposed = true;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
+      unsubReduced();
+    };
   }, []);
 
   const isMagnetized = telemetry.isMagnetized;

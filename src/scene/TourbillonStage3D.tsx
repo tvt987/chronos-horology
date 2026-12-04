@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
+  clampFrameDelta,
+  createFpsTelemetrySampler,
+  frameDamping,
+  shouldRunRafLoop,
+  subscribeReducedMotion,
+  type FpsTelemetrySample,
+} from '../utils/studioMotion';
+import {
   getCalibreById,
   getCaseMetalById,
   getDialFinishById,
@@ -56,6 +64,8 @@ interface TourbillonStage3DProps {
   magneticSpasmIntensity?: number;
   isMagnetized?: boolean;
   mainspringCoilTightness?: number;
+  movementPaused?: boolean;
+  resetSignal?: number;
   onDirectCrownWind?: (turns: number) => void;
   onDirectPusherTop?: () => void;
   onDirectPusherBottom?: () => void;
@@ -64,6 +74,7 @@ interface TourbillonStage3DProps {
   onCanvasReady?: (canvas: HTMLCanvasElement | null) => void;
   onTourbillonAnchorUpdate?: (anchor: ProjectedAnchor2D) => void;
   onGravityTiltChange?: (tiltDeg: number) => void;
+  onFpsTelemetry?: (sample: FpsTelemetrySample) => void;
 }
 
 interface CameraTargetState {
@@ -300,6 +311,8 @@ export function TourbillonStage3D({
   magneticSpasmIntensity = 0,
   isMagnetized = false,
   mainspringCoilTightness = 0.85,
+  movementPaused = false,
+  resetSignal = 0,
   onDirectCrownWind,
   onDirectPusherTop,
   onDirectPusherBottom,
@@ -308,6 +321,7 @@ export function TourbillonStage3D({
   onCanvasReady,
   onTourbillonAnchorUpdate,
   onGravityTiltChange,
+  onFpsTelemetry,
 }: TourbillonStage3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
@@ -330,6 +344,7 @@ export function TourbillonStage3D({
     magneticSpasmIntensity,
     isMagnetized,
     mainspringCoilTightness,
+    movementPaused,
     onDirectCrownWind,
     onDirectPusherTop,
     onDirectPusherBottom,
@@ -338,6 +353,7 @@ export function TourbillonStage3D({
     onCanvasReady,
     onTourbillonAnchorUpdate,
     onGravityTiltChange,
+    onFpsTelemetry,
   });
   livePropsRef.current = {
     config,
@@ -356,6 +372,7 @@ export function TourbillonStage3D({
     magneticSpasmIntensity,
     isMagnetized,
     mainspringCoilTightness,
+    movementPaused,
     onDirectCrownWind,
     onDirectPusherTop,
     onDirectPusherBottom,
@@ -364,7 +381,15 @@ export function TourbillonStage3D({
     onCanvasReady,
     onTourbillonAnchorUpdate,
     onGravityTiltChange,
+    onFpsTelemetry,
   };
+
+  const reducedMotionRef = useRef(false);
+  useEffect(() => {
+    return subscribeReducedMotion((reduced) => {
+      reducedMotionRef.current = reduced;
+    });
+  }, []);
 
   // Tactile mechanical pulse animation states
   const pulseStateRef = useRef({
@@ -409,7 +434,7 @@ export function TourbillonStage3D({
 
   useEffect(() => {
     sceneUpdaterRef.current?.setCameraGoal(cameraPreset, magnetLabActive);
-  }, [cameraPreset, magnetLabActive]);
+  }, [cameraPreset, magnetLabActive, resetSignal]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1794,13 +1819,22 @@ export function TourbillonStage3D({
       origSetCamGoal(preset, isMagnetLab);
     };
 
-    // IntersectionObserver GPU Throttle when scrolled out of viewport
+    // IntersectionObserver + visibilitychange GPU Throttle when scrolled off-screen or tab hidden
     let isVisible = true;
+    let isDisposed = false;
+    let rafId = 0;
+    let lastTimestamp = performance.now();
+    let oscClockSec = 0;
+    let lastPausedReported = false;
+    const fpsSampler = createFpsTelemetrySampler(500);
+    let scheduleOrPause = () => {};
+
     const io =
       typeof IntersectionObserver !== 'undefined'
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries[0]?.isIntersecting ?? true;
+              scheduleOrPause();
             },
             { threshold: 0.05 },
           )
@@ -1824,8 +1858,6 @@ export function TourbillonStage3D({
     window.addEventListener('resize', handleResize);
 
     // 60FPS Real Mechanical Simulation Loop
-    let rafId = 0;
-    let lastTimestamp = performance.now();
     // Seed initial clock time at iconic haute horlogerie 10:10:35 (shows hands symmetrically framing the 6 o'clock tourbillon!)
     let simTimeSec = 10 * 3600 + 10 * 60 + 35;
     let smoothExplode = livePropsRef.current.explodeProgress;
@@ -1835,22 +1867,43 @@ export function TourbillonStage3D({
     const tourbWorldPos = new THREE.Vector3();
 
     const animate = (now: number) => {
-      rafId = window.requestAnimationFrame(animate);
-      if (!isVisible) {
-        lastTimestamp = now;
+      rafId = 0;
+      if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        fpsSampler.reset();
+        livePropsRef.current.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
         return;
       }
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTimestamp) / 1000));
+      const dt = clampFrameDelta(now, lastTimestamp, 0.05);
       lastTimestamp = now;
 
       const props = livePropsRef.current;
       const pulse = pulseStateRef.current;
-      const realOscTime = now / 1000;
+      const reducedMotion = reducedMotionRef.current;
+      const simDt = props.movementPaused ? 0 : dt;
+      oscClockSec += simDt;
+      const realOscTime = oscClockSec;
+
+      if (props.movementPaused) {
+        if (!lastPausedReported) {
+          lastPausedReported = true;
+          fpsSampler.reset();
+          props.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
+        }
+      } else {
+        if (lastPausedReported) {
+          lastPausedReported = false;
+          fpsSampler.reset();
+        }
+        const sample = fpsSampler.record(now);
+        if (sample) {
+          props.onFpsTelemetry?.(sample);
+        }
+      }
 
       // Advance mechanical clock with Time-Warp (1x / 60x / 3600x)
-      if (props.powerReserveHours > 0.1) {
-        simTimeSec += dt * props.timeWarp;
+      if (props.powerReserveHours > 0.1 && simDt > 0) {
+        simTimeSec += simDt * props.timeWarp;
       }
 
       // Crown winding momentum decay & visual rotation
@@ -1984,7 +2037,7 @@ export function TourbillonStage3D({
       });
 
       // Smooth 7-Layer Exploded Calibre Separation
-      smoothExplode += (props.explodeProgress - smoothExplode) * Math.min(1, dt * 7.5);
+      smoothExplode += (props.explodeProgress - smoothExplode) * frameDamping(7.5, dt);
       layer6Sapphire.position.z = 2.45 * smoothExplode;
       layer5Bezel.position.z = 1.65 * smoothExplode;
       layer4Hands.position.z = 0.96 * smoothExplode;
@@ -2012,13 +2065,15 @@ export function TourbillonStage3D({
       guideRings[2].position.z = layer1GearTrain.position.z - 0.04;
       guideRings[3].position.z = layer0Case.position.z - 0.12;
 
-      // Gentle ambient museum levitation + smooth orbit drag damping
-      orbitYaw += (orbitTargetYaw - orbitYaw) * Math.min(1, dt * 8);
-      orbitPitch += (orbitTargetPitch - orbitPitch) * Math.min(1, dt * 8);
+      // Gentle ambient museum levitation + smooth frame-rate-independent orbit drag damping
+      const orbitAlpha = frameDamping(8.0, dt);
+      orbitYaw += (orbitTargetYaw - orbitYaw) * orbitAlpha;
+      orbitPitch += (orbitTargetPitch - orbitPitch) * orbitAlpha;
       const isManualDrag = dragMode !== 'none';
-      const idleSway = isManualDrag ? 0 : Math.sin(now * 0.00055) * 0.045;
+      const calmAmbient = isManualDrag || reducedMotion || props.movementPaused;
+      const idleSway = calmAmbient ? 0 : Math.sin(realOscTime * 0.55) * 0.045;
       watchRoot.rotation.y = orbitYaw + idleSway;
-      watchRoot.rotation.x = orbitPitch + Math.cos(now * 0.00045) * 0.018;
+      watchRoot.rotation.x = orbitPitch + (calmAmbient ? 0 : Math.cos(realOscTime * 0.45) * 0.018);
 
       // Report gravity tilt angle (0..90 deg) when user orbits the watch
       const tiltDeg = Math.round(
@@ -2029,9 +2084,10 @@ export function TourbillonStage3D({
         props.onGravityTiltChange?.(tiltDeg);
       }
 
-      // Smooth camera transition across all 7 macro presets + Magnet Lab view
-      camera.position.lerp(camGoal.pos, Math.min(1, dt * 5.2));
-      camCurrentLook.lerp(camGoal.look, Math.min(1, dt * 5.2));
+      // Smooth frame-rate-independent camera transition across all 7 macro presets + Magnet Lab view
+      const camAlpha = frameDamping(5.2, dt);
+      camera.position.lerp(camGoal.pos, camAlpha);
+      camCurrentLook.lerp(camGoal.look, camAlpha);
       camera.lookAt(camCurrentLook);
 
       renderer.render(scene, camera);
@@ -2048,14 +2104,47 @@ export function TourbillonStage3D({
           y: (-tourbWorldPos.y * 0.5 + 0.5) * h,
         });
       }
+
+      if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        rafId = window.requestAnimationFrame(animate);
+      }
     };
+
+    scheduleOrPause = () => {
+      if (isDisposed) return;
+      if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        if (rafId === 0) {
+          lastTimestamp = performance.now();
+          fpsSampler.reset();
+          lastPausedReported = false;
+          rafId = window.requestAnimationFrame(animate);
+        }
+      } else {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        fpsSampler.reset();
+        livePropsRef.current.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
+      }
+    };
+
+    const onVisibilityChange = () => {
+      scheduleOrPause();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     // Render immediate first frame so initial screenshot is sharp even before next RAF
     renderer.render(scene, camera);
-    rafId = window.requestAnimationFrame(animate);
+    scheduleOrPause();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      isDisposed = true;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       io?.disconnect();
       ro?.disconnect();
       window.removeEventListener('resize', handleResize);

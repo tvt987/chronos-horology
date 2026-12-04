@@ -33,6 +33,7 @@ import {
   type StageHoverInfo,
 } from './TourbillonStage3D';
 import { WatchmakerLoupeOverlay } from './WatchmakerLoupeOverlay';
+import { formatFpsTelemetry, type FpsTelemetrySample } from '../utils/studioMotion';
 
 const WARP_SPEEDS: TimeWarpSpeed[] = [1, 60, 3600];
 
@@ -52,6 +53,8 @@ interface WatchmakerStageWorkbenchProps {
   theme: ThemeMode;
   language: Language;
   copy: I18nCopy;
+  movementPaused?: boolean;
+  resetSignal?: number;
   onChangeTimeWarp: (speed: TimeWarpSpeed) => void;
   onToggleLume: () => void;
   onExplodeChange: (val: number) => void;
@@ -77,6 +80,8 @@ export function WatchmakerStageWorkbench({
   theme,
   language,
   copy,
+  movementPaused = false,
+  resetSignal = 0,
   onChangeTimeWarp,
   onToggleLume,
   onExplodeChange,
@@ -109,6 +114,11 @@ export function WatchmakerStageWorkbench({
     useState<BenchHairspringMaterial>('nivarox-steel');
   const [gravityTiltDeg, setGravityTiltDeg] = useState(0);
   const [hoverInfo, setHoverInfo] = useState<StageHoverInfo | null>(null);
+  const [fpsTelemetry, setFpsTelemetry] = useState<FpsTelemetrySample>({
+    fps: 60,
+    frameMs: 16.7,
+    paused: false,
+  });
 
   const activeCalibre = getCalibreById(config.calibreId);
 
@@ -327,6 +337,8 @@ export function WatchmakerStageWorkbench({
           magneticSpasmIntensity={benchTelemetry.spasmIntensity}
           isMagnetized={benchTelemetry.isMagnetized}
           mainspringCoilTightness={mainspringState.mainspringCoilTightness}
+          movementPaused={movementPaused}
+          resetSignal={resetSignal}
           onDirectCrownWind={onCrownWindTurns}
           onDirectPusherTop={onChronoStartStop}
           onDirectPusherBottom={onChronoFlybackReset}
@@ -335,6 +347,7 @@ export function WatchmakerStageWorkbench({
           onCanvasReady={setWebglCanvas}
           onTourbillonAnchorUpdate={handleTourbillonAnchor}
           onGravityTiltChange={setGravityTiltDeg}
+          onFpsTelemetry={setFpsTelemetry}
         />
 
         {/* Draggable 10x Master Watchmaker Optical Loupe Lens (Live 2.6x WebGL Magnification) */}
@@ -365,16 +378,35 @@ export function WatchmakerStageWorkbench({
 
         {/* TOP BAR: Calibre & Winding Plaque (Left) + Master Workbench Mode Pills (Right) */}
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
-          {/* Left: Calibre Telemetry + Live Power Reserve Gauge + Direct Crown Wind Pill */}
+          {/* Left: Calibre Telemetry + Live FPS Pill + Power Reserve Gauge + Direct Crown Wind Pill */}
           <div className="pointer-events-auto flex flex-col gap-1.5">
-            <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/86 px-2.5 py-1 backdrop-blur-md sm:px-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/86 px-2.5 py-1 backdrop-blur-md sm:px-3">
+                <span
+                  className={`beat-dot h-2 w-2 rounded-full ${
+                    benchTelemetry.isMagnetized ? 'bg-[#f43f5e]' : 'bg-[#34d399]'
+                  }`}
+                />
+                <span className="font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#f7f3eb] sm:text-[10px]">
+                  {activeCalibre.code} &bull; {activeCalibre.frequencyVph.toLocaleString('en-US')} VPH
+                </span>
+              </div>
+
               <span
-                className={`beat-dot h-2 w-2 rounded-full ${
-                  benchTelemetry.isMagnetized ? 'bg-[#f43f5e]' : 'bg-[#34d399]'
-                }`}
-              />
-              <span className="font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#f7f3eb] sm:text-[10px]">
-                {activeCalibre.code} &bull; {activeCalibre.frequencyVph.toLocaleString('en-US')} VPH
+                data-testid="stage-fps-pill"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/86 px-2 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#e8c97e] backdrop-blur-md"
+                title={language === 'vi' ? 'Nhịp khung hình 3D trực tiếp' : 'Live 3D frame telemetry'}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    fpsTelemetry.paused || movementPaused ? 'bg-[#d8b263]' : 'bg-[#34d399]'
+                  }`}
+                />
+                <span>
+                  {formatFpsTelemetry(
+                    movementPaused ? { fps: 0, frameMs: 0, paused: true } : fpsTelemetry,
+                  )}
+                </span>
               </span>
             </div>
 

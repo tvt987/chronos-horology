@@ -56,6 +56,7 @@ import type {
   WatchConfiguration,
 } from './types/horology';
 import { downloadTextFile } from './utils/fileExport';
+import { resolveStudioShortcutAction } from './utils/studioMotion';
 
 // Code-split heavy v4.0 3D Master Watchmaker Workbench (Three.js + Loupe + Magnet Lab), Witschi Timegrapher, COSC/Isochronism/Provenance labs & modals
 const WatchmakerStageWorkbench = lazy(() => import('./scene/WatchmakerStageWorkbench'));
@@ -111,6 +112,9 @@ export function App() {
   const [vaultSavedToast, setVaultSavedToast] = useState(false);
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [movementPaused, setMovementPaused] = useState(false);
+  const [resetCameraSeq, setResetCameraSeq] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const copy = I18N[language];
   const activeCalibre = getCalibreById(config.calibreId);
@@ -143,7 +147,7 @@ export function App() {
     setPowerReserveHours((prev) => Math.min(prev, activeCalibre.powerReserveHours));
   }, [activeCalibre.powerReserveHours]);
 
-  // Live Chronograph High-Resolution RAF Ticker
+  // Live Chronograph High-Resolution RAF Ticker (pauses cleanly when tab hidden)
   useEffect(() => {
     if (!chronoRunning) {
       chronoAnchorRef.current = null;
@@ -151,30 +155,101 @@ export function App() {
     }
     chronoAnchorRef.current = performance.now();
     let raf = 0;
+    let isDisposed = false;
+
     const tick = (now: number) => {
+      raf = 0;
+      if (isDisposed || document.hidden) return;
       if (chronoAnchorRef.current !== null) {
         setChronoElapsedMs(chronoBaseMsRef.current + (now - chronoAnchorRef.current));
       }
       raf = window.requestAnimationFrame(tick);
     };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
+
+    const onVisibilityChange = () => {
+      if (isDisposed) return;
+      if (document.hidden) {
+        if (raf !== 0) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (raf === 0) {
+        raf = window.requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!document.hidden) {
+      raf = window.requestAnimationFrame(tick);
+    }
+    return () => {
+      isDisposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (raf !== 0) {
+        window.cancelAnimationFrame(raf);
+      }
+    };
   }, [chronoRunning]);
 
   // Camera Preset Selection (smartly syncs Exploded & Lume Night states)
-  const handleSelectCamera = (preset: CameraPresetId) => {
+  const handleSelectCamera = useCallback((preset: CameraPresetId) => {
     setCameraPreset(preset);
     if (preset === 'exploded') {
       setExplodeProgress((prev) => (prev < 0.35 ? 0.85 : prev));
-    } else if (explodeProgress > 0 && preset !== 'hero') {
+    } else if (preset !== 'hero') {
       setExplodeProgress(0);
     }
     if (preset === 'lume') {
       setLumeNight(true);
-    } else if (preset !== 'tourbillon' && lumeNight) {
+    } else if (preset !== 'tourbillon') {
       setLumeNight(false);
     }
-  };
+  }, []);
+
+  // VIP Pro Atelier Keyboard Shortcuts (1-7 camera presets, Space play/pause movement, R reset view, L EN/VI, ? legend)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (certModalOpen) {
+          setCertModalOpen(false);
+          return;
+        }
+        if (checkoutModalOpen) {
+          setCheckoutModalOpen(false);
+          return;
+        }
+      }
+
+      const action = resolveStudioShortcutAction(event, {
+        viewCount: CAMERA_ORDER.length,
+        shortcutsOpen,
+      });
+      if (!action) return;
+
+      if (action.type === 'select-view') {
+        const nextCam = CAMERA_ORDER[action.index];
+        if (nextCam) handleSelectCamera(nextCam);
+      } else if (action.type === 'toggle-play') {
+        event.preventDefault();
+        setMovementPaused((prev) => !prev);
+      } else if (action.type === 'reset-view') {
+        setCameraPreset('hero');
+        setExplodeProgress(0);
+        setLumeNight(false);
+        setResetCameraSeq((prev) => prev + 1);
+      } else if (action.type === 'toggle-lang') {
+        setLanguage((prev) => (prev === 'en' ? 'vi' : 'en'));
+      } else if (action.type === 'toggle-shortcuts') {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (action.type === 'close-shortcuts') {
+        setShortcutsOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [certModalOpen, checkoutModalOpen, handleSelectCamera, shortcutsOpen]);
 
   const handleExplodeChange = (val: number) => {
     setExplodeProgress(val);
@@ -389,6 +464,22 @@ export function App() {
 
               <button
                 type="button"
+                data-testid="btn-shortcuts-toggle"
+                aria-expanded={shortcutsOpen}
+                aria-label={language === 'vi' ? 'Phím tắt Atelier (?)' : 'Atelier keyboard shortcuts (?)'}
+                title={language === 'vi' ? 'Phím tắt (?)' : 'Shortcuts (?)'}
+                onClick={() => setShortcutsOpen((prev) => !prev)}
+                className={`hidden h-[30px] w-[30px] items-center justify-center rounded-[2px] border font-mono-tech text-[11px] font-semibold transition sm:inline-flex cursor-pointer ${
+                  shortcutsOpen
+                    ? 'border-[#b58931] bg-[#0d2b20] text-[#ebd39c]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:border-[var(--gold)] hover:text-[var(--ink)]'
+                }`}
+              >
+                ?
+              </button>
+
+              <button
+                type="button"
                 data-testid="theme-toggle-btn"
                 onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                 aria-label="Toggle Geneva Ivory or Nocturne Salon Theme"
@@ -544,6 +635,8 @@ export function App() {
                       theme={theme}
                       language={language}
                       copy={copy}
+                      movementPaused={movementPaused}
+                      resetSignal={resetCameraSeq}
                       onChangeTimeWarp={setTimeWarp}
                       onToggleLume={handleToggleLume}
                       onExplodeChange={handleExplodeChange}
@@ -931,6 +1024,8 @@ export function App() {
           </div>
         </section>
 
+        {/* SECTION 2-6: DEFERRED HOROLOGY LABS WITH CONTENT-VISIBILITY */}
+        <div className="cv-auto">
         {/* SECTION 2: WATCHMAKER ACOUSTIC TIMEGRAPHER BENCH (WITSCHI DOT-TRACE CANVAS, CODE-SPLIT) */}
         <Suspense
           fallback={
@@ -1026,6 +1121,7 @@ export function App() {
           language={language}
           copy={copy}
         />
+        </div>
       </main>
 
       {/* Geneva Racing Emerald Haute Horlogerie Maison Footer */}
@@ -1044,6 +1140,61 @@ export function App() {
           </p>
         </div>
       </footer>
+
+      {/* VIP Pro Geneva Atelier Keyboard Shortcut Legend Pill */}
+      {shortcutsOpen && (
+        <div
+          role="dialog"
+          aria-label={language === 'vi' ? 'Phím tắt Atelier' : 'Atelier Keyboard Shortcuts'}
+          data-testid="studio-shortcut-legend"
+          className="no-print fixed right-4 bottom-4 z-50 w-[min(320px,calc(100vw-2rem))] rounded-[3px] border border-[#b58931]/75 bg-[#0d2b20]/96 p-3.5 text-[#f7f3eb] shadow-2xl backdrop-blur-md"
+        >
+          <div className="mb-2 flex items-center justify-between border-b border-[#b58931]/40 pb-1.5">
+            <span className="font-mono-tech text-[10px] font-bold tracking-[0.18em] text-[#e8c97e] uppercase">
+              {language === 'vi' ? 'PHÍM TẮT ATELIER' : 'ATELIER SHORTCUTS'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="rounded-[2px] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#cfc6b4] hover:text-white cursor-pointer"
+            >
+              ESC
+            </button>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono-tech text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-[#cfc6b4]">{language === 'vi' ? 'Góc máy 3D' : '3D Cameras'}</dt>
+              <dd className="rounded-[2px] border border-[#b58931]/60 bg-[#061811] px-1.5 py-0.5 text-[10px] font-semibold text-[#e8c97e]">
+                1-7
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-[#cfc6b4]">{language === 'vi' ? 'Chạy/Dừng' : 'Play/Pause'}</dt>
+              <dd className="rounded-[2px] border border-[#b58931]/60 bg-[#061811] px-1.5 py-0.5 text-[10px] font-semibold text-[#e8c97e]">
+                Space
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-[#cfc6b4]">{language === 'vi' ? 'Đặt lại cam' : 'Reset Cam'}</dt>
+              <dd className="rounded-[2px] border border-[#b58931]/60 bg-[#061811] px-1.5 py-0.5 text-[10px] font-semibold text-[#e8c97e]">
+                R
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-[#cfc6b4]">{language === 'vi' ? 'Ngôn ngữ' : 'Language'}</dt>
+              <dd className="rounded-[2px] border border-[#b58931]/60 bg-[#061811] px-1.5 py-0.5 text-[10px] font-semibold text-[#e8c97e]">
+                L
+              </dd>
+            </div>
+            <div className="col-span-2 flex items-center justify-between gap-2 border-t border-[#b58931]/30 pt-1.5">
+              <dt className="text-[#cfc6b4]">{language === 'vi' ? 'Ẩn/Hiện bảng phím tắt' : 'Toggle shortcuts'}</dt>
+              <dd className="rounded-[2px] border border-[#b58931]/60 bg-[#061811] px-1.5 py-0.5 text-[10px] font-semibold text-[#e8c97e]">
+                ?
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
 
       {/* Printable A4 COSC Authenticity Certificate Modal (Lazy-loaded on demand) */}
       {certModalOpen && (

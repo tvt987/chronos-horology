@@ -3,6 +3,7 @@ import {
   BENCH_PHYSICS,
   computeLoupeSampleRect,
 } from '../engines/watchmakerBenchEngine';
+import { shouldRunRafLoop } from '../utils/studioMotion';
 import type { ProjectedAnchor2D } from './TourbillonStage3D';
 
 interface WatchmakerLoupeOverlayProps {
@@ -52,16 +53,31 @@ export function WatchmakerLoupeOverlay({
     });
   }, [active, stageElement]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 60FPS Live Optical Magnification Sampling from WebGL Canvas
+  // 60FPS Live Optical Magnification Sampling from WebGL Canvas (pauses on hidden/off-screen)
   useEffect(() => {
     if (!active) return;
     let rafId = 0;
+    let isVisible = true;
+    let isDisposed = false;
 
     const renderLens = () => {
-      rafId = window.requestAnimationFrame(renderLens);
+      rafId = 0;
+      if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        return;
+      }
       const lensCanvas = lensCanvasRef.current;
-      if (!lensCanvas || !webglCanvas || !stageElement) return;
-      if (webglCanvas.width === 0 || webglCanvas.height === 0) return;
+      if (!lensCanvas || !webglCanvas || !stageElement) {
+        if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+          rafId = window.requestAnimationFrame(renderLens);
+        }
+        return;
+      }
+      if (webglCanvas.width === 0 || webglCanvas.height === 0) {
+        if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+          rafId = window.requestAnimationFrame(renderLens);
+        }
+        return;
+      }
 
       const stageW = stageElement.clientWidth || 760;
       const stageH = stageElement.clientHeight || 560;
@@ -233,10 +249,52 @@ export function WatchmakerLoupeOverlay({
       }
 
       ctx.restore();
+
+      if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        rafId = window.requestAnimationFrame(renderLens);
+      }
     };
 
-    renderLens();
-    return () => window.cancelAnimationFrame(rafId);
+    const syncLoop = () => {
+      if (isDisposed) return;
+      if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+        if (rafId === 0) {
+          rafId = window.requestAnimationFrame(renderLens);
+        }
+      } else if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const io =
+      stageElement && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+              syncLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    if (stageElement && io) {
+      io.observe(stageElement);
+    }
+
+    const onVisibilityChange = () => {
+      syncLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    syncLoop();
+
+    return () => {
+      isDisposed = true;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
+    };
   }, [active, webglCanvas, stageElement, lumeNight, isMagnetized]);
 
   if (!active) return null;
