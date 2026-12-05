@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CrestIcon,
   DocumentIcon,
@@ -188,24 +188,30 @@ export function App() {
     };
   }, [chronoRunning]);
 
+  // Wave 14 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-scroll settle mount via startTransition
   useEffect(() => {
     if (deepWorkbenchMounted) return;
-    const onScroll = () => {
-      if (window.scrollY > 16) {
-        setDeepWorkbenchMounted(true);
-      }
+    let settleTimer = 0;
+    const prefetchTimer = window.setTimeout(() => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      const run = () => { void import('./components/WorkbenchDeep').catch(() => {}); };
+      if (ric) ric(run, { timeout: 2400 });
+      else run();
+    }, 1800);
+    const scheduleMount = () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        startTransition(() => setDeepWorkbenchMounted(true));
+      }, 280);
     };
-    const onWheelOrTouch = (e: Event) => {
-      if (e instanceof WheelEvent && (e.ctrlKey || e.metaKey || e.altKey)) return;
-      setDeepWorkbenchMounted(true);
+    const onScroll = () => {
+      if (window.scrollY > 24) scheduleMount();
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('wheel', onWheelOrTouch, { passive: true });
-    window.addEventListener('touchmove', onWheelOrTouch, { passive: true });
     return () => {
+      window.clearTimeout(prefetchTimer);
+      if (settleTimer) window.clearTimeout(settleTimer);
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', onWheelOrTouch);
-      window.removeEventListener('touchmove', onWheelOrTouch);
     };
   }, [deepWorkbenchMounted]);
 
