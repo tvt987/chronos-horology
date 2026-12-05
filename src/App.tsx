@@ -1133,18 +1133,18 @@ export function App() {
         </section>
 
         {/* CONSOLIDATED BELOW-FOLD WORKBENCH DEEP LABS (STRICTLY DEFERRED POST-T=0 CHUNK) */}
-        <div className="cv-auto">
+        <div className="min-h-[960px]">
           {deepWorkbenchMounted ? (
             <Suspense
-            fallback={
-              <section
-                id="timegrapher-bench"
-                className="border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
-              >
-                CALIBRATING GENEVA HOROLOGY LABS...
-              </section>
-            }
-          >
+              fallback={
+                <section
+                  id="timegrapher-bench"
+                  className="min-h-[1020px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+                >
+                  CALIBRATING GENEVA HOROLOGY LABS...
+                </section>
+              }
+            >
             <WorkbenchDeep
               calibreId={config.calibreId}
               activeCaseMetalId={config.caseMetalId}
@@ -1171,7 +1171,7 @@ export function App() {
           ) : (
             <section
               id="timegrapher-bench"
-              className="border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center"
+              className="min-h-[960px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center"
             >
               <div className="mx-auto max-w-2xl px-4">
                 <p className="font-mono-tech text-[10px] font-semibold tracking-[0.22em] uppercase text-[var(--gold-text)]">
