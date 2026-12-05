@@ -426,9 +426,9 @@ export function WatchmakerStageWorkbench({
           </div>
         )}
 
-        {/* TOP BAR: Calibre + Unified FPS Telemetry + Mode Pill (Left) | Workbench Mode Controls (Right) */}
-        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
-          <div className="pointer-events-auto flex flex-col gap-1.5">
+        {/* TOP-LEFT TELEMETRY STACK (Decoupled from right mode toolbar so top row NEVER wraps!) */}
+        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 sm:inset-x-3 sm:top-3">
+          <div className="pointer-events-auto flex flex-col gap-1.5 self-start">
             <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931]/55 bg-[#061811]/92 px-2.5 py-1">
                 <span
@@ -527,9 +527,9 @@ export function WatchmakerStageWorkbench({
             </div>
           </div>
 
-          {/* Right: Desktop Daylight Salon + Lume Night + 10x Loupe + 15,000G Magnet Lab + Time Warp */}
+          {/* Right: Independently anchored single-row desktop mode toolbar (0 wrap!) */}
           {isDesktop && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+            <div className="pointer-events-auto absolute top-0 right-0 flex items-center justify-end gap-1.5 whitespace-nowrap">
               <button
                 type="button"
                 data-testid="daylight-salon-btn"

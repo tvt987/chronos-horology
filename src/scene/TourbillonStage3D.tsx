@@ -124,18 +124,18 @@ const CAMERA_PRESETS: Record<
   CameraPresetId,
   { pos: [number, number, number]; look: [number, number, number] }
 > = {
-  hero: { pos: [2.15, 1.32, 10.15], look: [0, -0.28, -0.35] },
+  hero: { pos: [2.18, 1.52, 11.25], look: [0, -0.04, -0.35] },
   tourbillon: { pos: [0.35, -0.82, 3.25], look: [0, -0.78, 0.06] },
   crown: { pos: [6.25, 0.35, 3.15], look: [0.25, -0.15, -0.1] },
   caseback: { pos: [-0.85, 0.18, -8.35], look: [0, 0, -0.28] },
-  exploded: { pos: [6.85, 2.55, 7.25], look: [0, -0.22, 0.35] },
-  lume: { pos: [1.18, 0.82, 9.95], look: [0, -0.24, -0.28] },
-  flatlay: { pos: [0, 0.22, 9.85], look: [0, -0.24, -0.15] },
+  exploded: { pos: [7.55, 3.05, 8.25], look: [0, 0.12, 0.35] },
+  lume: { pos: [1.18, 1.02, 11.05], look: [0, -0.02, -0.28] },
+  flatlay: { pos: [0, 0.36, 10.95], look: [0, -0.04, -0.15] },
 };
 
 const MAGNET_LAB_CAMERA: { pos: [number, number, number]; look: [number, number, number] } = {
-  pos: [-0.42, 0.96, 11.65],
-  look: [-0.55, -0.28, -0.18],
+  pos: [-0.42, 1.16, 12.45],
+  look: [-0.52, -0.04, -0.18],
 };
 
 const SOFTWARE_GPU_RE =
@@ -551,7 +551,7 @@ export function TourbillonStage3D({
 
     // Wave 14 ClientPerfTelemetryGuard (skipFirstN: 5, direct DOM textContent mutation, 0 rAF setState)
     const telemetryGuard = new ClientPerfTelemetryGuard({
-      skipFirstN: 5,
+      skipFirstN: 3,
       windowSize: 16,
       domUpdateStride: 1,
       tierLabel: isSoftware ? 'SW' : 'GPU',
@@ -2092,6 +2092,7 @@ export function TourbillonStage3D({
     let rafId = 0;
     let paceTimerId = 0;
     let activeFence: WebGLSync | null = null;
+    let activeFenceCreatedAt = 0;
     let lastTimestamp = performance.now();
     let oscClockSec = 0;
     let simTimeSec = 10 * 3600 + 10 * 60 + 35;
@@ -2120,13 +2121,16 @@ export function TourbillonStage3D({
 
       if (isSoftware) {
         const snap = telemetryGuard.getSnapshot();
-        const delayMs = snap.sampleCount < 2 ? 16 : 85;
-        paceTimerId = window.setTimeout(() => {
-          paceTimerId = 0;
-          if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
-            rafId = window.requestAnimationFrame(animate);
-          }
-        }, delayMs);
+        if (snap.sampleCount < 2) {
+          rafId = window.requestAnimationFrame(animate);
+        } else {
+          paceTimerId = window.setTimeout(() => {
+            paceTimerId = 0;
+            if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+              rafId = window.requestAnimationFrame(animate);
+            }
+          }, 82);
+        }
       } else if (renderedFramesCount >= 0) {
         rafId = window.requestAnimationFrame(animate);
       }
@@ -2140,8 +2144,9 @@ export function TourbillonStage3D({
 
       // Non-blocking WebGL2 fenceSync guard: never queue another frame if GPU/SwiftShader hasn't retired the last!
       if (gl2 && activeFence !== null) {
+        const fenceAgeMs = performance.now() - activeFenceCreatedAt;
         const status = gl2.clientWaitSync(activeFence, 0, 0);
-        if (status === gl2.TIMEOUT_EXPIRED) {
+        if (status === gl2.TIMEOUT_EXPIRED && fenceAgeMs < 160) {
           rafId = window.requestAnimationFrame(animate);
           return;
         }
@@ -2334,10 +2339,11 @@ export function TourbillonStage3D({
           : Math.sin(realOscTime * 0.42) * 0.024;
       watchRoot.rotation.y = orbitYaw + subtleTurn;
       watchRoot.rotation.x = orbitPitch;
+      watchRoot.position.y = 0.48 * smoothExplode;
 
-      // Smoothly retract cradle only when viewing Exhibition Back or deep Exploded Calibre
+      // Smoothly retract cradle when viewing Exhibition Back, and gently lower during Exploded Calibre
       const targetRetract =
-        props.cameraPreset === 'caseback' ? 1.0 : Math.min(1.0, Math.max(0, (smoothExplode - 0.18) * 1.4));
+        props.cameraPreset === 'caseback' ? 1.0 : Math.min(0.32, Math.max(0, (smoothExplode - 0.15) * 0.45));
       smoothRetractCradle += (targetRetract - smoothRetractCradle) * frameDamping(7.0, dt);
       strapPadsInstanced.visible = props.cameraPreset !== 'caseback' && smoothExplode < 0.35;
       claspMesh.visible = strapPadsInstanced.visible;
@@ -2382,6 +2388,7 @@ export function TourbillonStage3D({
 
       if (gl2) {
         activeFence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        activeFenceCreatedAt = performance.now();
         gl2.flush();
       }
 

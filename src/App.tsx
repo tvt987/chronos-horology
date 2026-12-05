@@ -112,6 +112,7 @@ export function App() {
   const [movementPaused, setMovementPaused] = useState(false);
   const [resetCameraSeq, setResetCameraSeq] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [deepWorkbenchMounted, setDeepWorkbenchMounted] = useState(false);
 
   const copy = I18N[language];
   const activeCalibre = getCalibreById(config.calibreId);
@@ -187,11 +188,37 @@ export function App() {
     };
   }, [chronoRunning]);
 
+  useEffect(() => {
+    if (deepWorkbenchMounted) return;
+    const onScroll = () => {
+      if (window.scrollY > 16) {
+        setDeepWorkbenchMounted(true);
+      }
+    };
+    const onWheelOrTouch = (e: Event) => {
+      if (e instanceof WheelEvent && (e.ctrlKey || e.metaKey || e.altKey)) return;
+      setDeepWorkbenchMounted(true);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', onWheelOrTouch, { passive: true });
+    window.addEventListener('touchmove', onWheelOrTouch, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onWheelOrTouch);
+      window.removeEventListener('touchmove', onWheelOrTouch);
+    };
+  }, [deepWorkbenchMounted]);
+
   const scrollToSection = useCallback((sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (sectionId !== 'atelier-stage') {
+      setDeepWorkbenchMounted(true);
     }
+    window.setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
   }, []);
 
   // Camera Preset Selection (smartly syncs Exploded, Lume Night, Daylight & Magnet Lab inside ONE persistent canvas)
@@ -1105,9 +1132,10 @@ export function App() {
           </div>
         </section>
 
-        {/* CONSOLIDATED BELOW-FOLD WORKBENCH DEEP LABS (ONE DEFERRED CHUNK) */}
+        {/* CONSOLIDATED BELOW-FOLD WORKBENCH DEEP LABS (STRICTLY DEFERRED POST-T=0 CHUNK) */}
         <div className="cv-auto">
-          <Suspense
+          {deepWorkbenchMounted ? (
+            <Suspense
             fallback={
               <section
                 id="timegrapher-bench"
@@ -1139,7 +1167,29 @@ export function App() {
               language={language}
               copy={copy}
             />
-          </Suspense>
+            </Suspense>
+          ) : (
+            <section
+              id="timegrapher-bench"
+              className="border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center"
+            >
+              <div className="mx-auto max-w-2xl px-4">
+                <p className="font-mono-tech text-[10px] font-semibold tracking-[0.22em] uppercase text-[var(--gold-text)]">
+                  {copy.tgBadge}
+                </p>
+                <p className="mt-2 font-serif-luxury text-2xl font-semibold text-[var(--ink)]">
+                  {copy.tgTitle}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDeepWorkbenchMounted(true)}
+                  className="mt-4 inline-flex items-center rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-4 py-2 font-mono-tech text-[10.5px] font-semibold tracking-[0.16em] uppercase text-[#f7f3eb] transition hover:bg-[#143d2e]"
+                >
+                  {language === 'vi' ? 'M\u1edf T\u1ed5 H\u1ee3p Ki\u1ec3m \u0110\u1ecbnh COSC & Witschi' : 'Mount COSC & Witschi Suites'}
+                </button>
+              </div>
+            </section>
+          )}
         </div>
       </main>
 

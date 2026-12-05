@@ -326,27 +326,27 @@ export function createGenevaWatchmakerBenchAssembly(): GenevaWatchmakerBenchAsse
   const cradleGroup = new THREE.Group();
   group.add(cradleGroup);
 
-  // Stepped circular/octagonal brass pedestal foot seated flush on calfskin mat (`y = -2.77`)
+  // Stepped circular brass pedestal foot seated flush on calfskin mat (`y = -2.77, z = -0.82`)
   const plinthPts = [
     new THREE.Vector2(0, 0),
-    new THREE.Vector2(1.72, 0),
-    new THREE.Vector2(1.68, 0.09),
-    new THREE.Vector2(1.42, 0.16),
-    new THREE.Vector2(0.58, 0.24),
-    new THREE.Vector2(0.42, 0.85),
-    new THREE.Vector2(0.52, 1.02),
-    new THREE.Vector2(0, 1.02),
+    new THREE.Vector2(1.86, 0),
+    new THREE.Vector2(1.80, 0.09),
+    new THREE.Vector2(1.52, 0.16),
+    new THREE.Vector2(0.64, 0.26),
+    new THREE.Vector2(0.46, 0.78),
+    new THREE.Vector2(0.56, 0.94),
+    new THREE.Vector2(0, 0.94),
   ];
   const plinthGeo = new THREE.LatheGeometry(plinthPts, 40);
-  plinthGeo.translate(0, -2.77, -1.16);
+  plinthGeo.translate(0, -2.77, -0.82);
 
   // 4 Knurled Brass Mounting Thumbscrews bolting plinth to bench (`1` InstancedMesh!)
   const boltGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.08, 16);
   const boltsInstanced = new THREE.InstancedMesh(boltGeo, satinBrassMat, 4);
-    const dummy = new THREE.Object3D();
+  const dummy = new THREE.Object3D();
   const boltAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   boltAngles.forEach((ang, idx) => {
-    dummy.position.set(Math.cos(ang) * 1.44, -2.62, -1.16 + Math.sin(ang) * 1.44);
+    dummy.position.set(Math.cos(ang) * 1.54, -2.62, -0.82 + Math.sin(ang) * 1.54);
     dummy.rotation.set(0, ang, 0);
     dummy.updateMatrix();
     boltsInstanced.setMatrixAt(idx, dummy.matrix);
@@ -354,16 +354,46 @@ export function createGenevaWatchmakerBenchAssembly(): GenevaWatchmakerBenchAsse
   boltsInstanced.instanceMatrix.needsUpdate = true;
   cradleGroup.add(boltsInstanced);
 
-  // Y-Yoke Brass Cradle Arms embracing the Calfskin Watch Pillow (mechanically bolted to plinth neck!)
+  // Rear Y-Yoke Brass Cradle Arms embracing the Calfskin Watch Pillow
   const yokeCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-1.18, -0.15, -1.16),
-    new THREE.Vector3(-1.14, -1.25, -1.16),
-    new THREE.Vector3(0, -1.78, -1.16),
-    new THREE.Vector3(1.14, -1.25, -1.16),
+    new THREE.Vector3(-1.14, -1.25, -1.12),
+    new THREE.Vector3(0, -1.86, -0.88),
+    new THREE.Vector3(1.14, -1.25, -1.12),
     new THREE.Vector3(1.18, -0.15, -1.16),
   ]);
-  const yokeGeo = new THREE.TubeGeometry(yokeCurve, 44, 0.085, 14, false);
-  const mergedCradleBrassGeo = mergeCompatibleGeometries([plinthGeo, yokeGeo], 0.5);
+  const yokeGeo = new THREE.TubeGeometry(yokeCurve, 40, 0.085, 12, false);
+
+  // Forward Gooseneck Stem + Satin-Brass Lower Case U-Saddle visibly cupping 5H/7H case flanks at z = -0.05!
+  const frontStemCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -2.42, -0.82),
+    new THREE.Vector3(0, -2.18, -0.36),
+    new THREE.Vector3(0, -2.02, -0.05),
+  ]);
+  const frontStemGeo = new THREE.TubeGeometry(frontStemCurve, 18, 0.13, 12, false);
+
+  const frontSaddleCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.54, -1.32, -0.05),
+    new THREE.Vector3(-1.26, -1.72, -0.05),
+    new THREE.Vector3(-0.74, -2.01, -0.05),
+    new THREE.Vector3(0, -2.05, -0.05),
+    new THREE.Vector3(0.74, -2.01, -0.05),
+    new THREE.Vector3(1.26, -1.72, -0.05),
+    new THREE.Vector3(1.54, -1.32, -0.05),
+  ]);
+  const frontSaddleGeo = new THREE.TubeGeometry(frontSaddleCurve, 36, 0.092, 12, false);
+
+  const saddleJawLeft = new THREE.BoxGeometry(0.32, 0.12, 0.34);
+  saddleJawLeft.rotateZ(0.56);
+  saddleJawLeft.translate(-1.34, -1.52, -0.05);
+  const saddleJawRight = new THREE.BoxGeometry(0.32, 0.12, 0.34);
+  saddleJawRight.rotateZ(-0.56);
+  saddleJawRight.translate(1.34, -1.52, -0.05);
+
+  const mergedCradleBrassGeo = mergeCompatibleGeometries(
+    [plinthGeo, yokeGeo, frontStemGeo, frontSaddleGeo, saddleJawLeft, saddleJawRight],
+    0.5,
+  );
   const yokeMesh = new THREE.Mesh(mergedCradleBrassGeo, satinBrassMat);
   yokeMesh.castShadow = true;
   yokeMesh.receiveShadow = true;
