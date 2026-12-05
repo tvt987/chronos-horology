@@ -6,7 +6,7 @@ import type {
   TimegrapherReading,
   TimegrapherTraceSample,
 } from '../types/horology';
-import { clamp, computeBalanceAmplitudeDeg } from './horologyEngine';
+import { clamp, computeBalanceAmplitudeDeg, roundHalfAway } from './horologyEngine';
 
 export const TIMEGRAPHER_BOUNDS = {
   regulatorMin: -15.0,
@@ -64,7 +64,7 @@ export const CALIBRE_ANATOMY_LAYERS: ReadonlyArray<CalibreAnatomyLayer> = [
     nameEn: '01 Mainplate & Case Architecture',
     nameVi: '01 Đế Máy Mainplate & Khung Vỏ',
     shortLabelEn: '01 Mainplate',
-    shortLabelVi: '01 Mainplate',
+    shortLabelVi: '01 Khung M\u00e1y',
     explodeTarget: 0.22,
     hallmarkFinishEn: 'Circular Perlage • Hand-Beveled 45° Anglage',
     hallmarkFinishVi: 'Vân Tròn Perlage • Vát Cạnh 45° Thủ Công',
@@ -188,24 +188,29 @@ export function computeTimegrapherReading(input: TimegrapherInput): TimegrapherR
   const posMeta =
     TIMEGRAPHER_POSITIONS.find((p) => p.id === input.position) ?? TIMEGRAPHER_POSITIONS[0];
 
-  const regulatorOffset = clamp(
-    input.regulatorOffsetSecPerDay,
-    TIMEGRAPHER_BOUNDS.regulatorMin,
-    TIMEGRAPHER_BOUNDS.regulatorMax,
+  const regulatorOffset = roundHalfAway(
+    clamp(
+      input.regulatorOffsetSecPerDay,
+      TIMEGRAPHER_BOUNDS.regulatorMin,
+      TIMEGRAPHER_BOUNDS.regulatorMax,
+    ),
+    2,
   );
-  const beatErrorMs = Number(
+  const beatErrorMs = roundHalfAway(
     clamp(
       input.beatErrorMs,
       TIMEGRAPHER_BOUNDS.beatErrorMin,
       TIMEGRAPHER_BOUNDS.beatErrorMax,
-    ).toFixed(2),
+    ),
+    2,
   );
-  const liftAngleDeg = Number(
+  const liftAngleDeg = roundHalfAway(
     clamp(
       input.liftAngleDeg,
       TIMEGRAPHER_BOUNDS.liftAngleMin,
       TIMEGRAPHER_BOUNDS.liftAngleMax,
-    ).toFixed(1),
+    ),
+    1,
   );
 
   const clampedReserve = clamp(input.powerReserveHours, 0, calibre.powerReserveHours);
@@ -222,7 +227,7 @@ export function computeTimegrapherReading(input: TimegrapherInput): TimegrapherR
     reserveRatio <= 0.005
       ? 0
       : baseAmp + liftCorrectionDeg - beatErrorAmpLoss - (posMeta.orientation === 'vertical' ? posMeta.verticalAmpPenaltyDeg * 0.25 : 0);
-  const amplitudeDeg = Number(clamp(rawAmp, 0, 315).toFixed(1));
+  const amplitudeDeg = roundHalfAway(clamp(rawAmp, 0, 315), 1);
 
   // Rate contributions: calibre baseline + watchmaker regulator index + positional poise + thermal drift + isochronism
   const thermalCoeff = calibre.id === 'rattrapante' ? 0.032 : 0.048;
@@ -236,23 +241,22 @@ export function computeTimegrapherReading(input: TimegrapherInput): TimegrapherR
         ? -((240 - amplitudeDeg) * 0.075)
         : (reserveRatio - 0.65) * 0.75;
 
-  const effectiveRateSecPerDay = Number(
-    (
-      calibre.baseRateSecPerDay +
+  const effectiveRateSecPerDay = roundHalfAway(
+    calibre.baseRateSecPerDay +
       regulatorOffset +
       poiseDelta +
       thermalDelta +
-      isochronismShift
-    ).toFixed(2),
+      isochronismShift,
+    2,
   );
 
-  const beatPeriodMs = Number((1000 / (calibre.frequencyHz * 2)).toFixed(1));
+  const beatPeriodMs = roundHalfAway(1000 / (calibre.frequencyHz * 2), 1);
 
   // Witschi dot-trace visual kinematics:
   // Positive rate (+s/d) slopes upward left-to-right; negative rate (-s/d) slopes downward
-  const slopePxPerSec = Number((effectiveRateSecPerDay * 1.45).toFixed(2));
+  const slopePxPerSec = roundHalfAway(effectiveRateSecPerDay * 1.45, 2);
   // Parallel dual-line spacing directly proportional to beat error (0.0 ms = merged single line)
-  const lineSeparationPx = Number((beatErrorMs * 24).toFixed(2));
+  const lineSeparationPx = roundHalfAway(beatErrorMs * 24, 2);
 
   const coscRatePass =
     effectiveRateSecPerDay >= TIMEGRAPHER_BOUNDS.coscRateMin &&
@@ -343,6 +347,39 @@ export function generateTimegrapherTraceSamples(
   return samples;
 }
 
+export const WITSCHI_IMPULSE_MARKERS = {
+  unlockingPhase: 0.14,
+  palletImpulsePhase: 0.24,
+  escapeDropPhase: 0.36,
+  unlockingGain: 0.58,
+  palletImpulseGain: 1.0,
+  escapeDropGain: 0.42,
+} as const;
+
+/**
+ * Evaluates pure Gaussian 3-peak Swiss lever envelope magnitude (without carrier sign flip)
+ * for direct peak verification at 0.14 (Unlocking), 0.24 (Pallet Impulse), and 0.36 (Escape Drop).
+ */
+export function computeAcousticImpulseMagnitude(
+  beatPhaseNorm: number,
+  amplitudeDeg: number,
+): number {
+  if (amplitudeDeg <= 1) return 0;
+  const p = ((beatPhaseNorm % 1) + 1) % 1;
+  const ampScale = clamp(amplitudeDeg / 300, 0.2, 1.1);
+
+  const gaussian = (center: number, width: number, height: number) => {
+    const d = (p - center) / width;
+    return height * Math.exp(-0.5 * d * d);
+  };
+
+  const unlock = gaussian(WITSCHI_IMPULSE_MARKERS.unlockingPhase, 0.016, WITSCHI_IMPULSE_MARKERS.unlockingGain);
+  const impulse = gaussian(WITSCHI_IMPULSE_MARKERS.palletImpulsePhase, 0.022, WITSCHI_IMPULSE_MARKERS.palletImpulseGain);
+  const drop = gaussian(WITSCHI_IMPULSE_MARKERS.escapeDropPhase, 0.018, WITSCHI_IMPULSE_MARKERS.escapeDropGain);
+
+  return Number(((unlock + impulse + drop) * ampScale).toFixed(4));
+}
+
 /**
  * Models the 3-peak Swiss lever acoustic impulse signature within a single beat window [0..1]:
  * (1) Unlocking click at 0.14, (2) Pallet impulse at 0.24, (3) Escape-tooth drop at 0.36.
@@ -360,9 +397,9 @@ export function computeAcousticImpulseEnvelope(
     return height * Math.exp(-0.5 * d * d);
   };
 
-  const unlock = gaussian(0.14, 0.016, 0.58);
-  const impulse = gaussian(0.24, 0.022, 1.0);
-  const drop = gaussian(0.36, 0.018, 0.42);
+  const unlock = gaussian(WITSCHI_IMPULSE_MARKERS.unlockingPhase, 0.016, WITSCHI_IMPULSE_MARKERS.unlockingGain);
+  const impulse = gaussian(WITSCHI_IMPULSE_MARKERS.palletImpulsePhase, 0.022, WITSCHI_IMPULSE_MARKERS.palletImpulseGain);
+  const drop = gaussian(WITSCHI_IMPULSE_MARKERS.escapeDropPhase, 0.018, WITSCHI_IMPULSE_MARKERS.escapeDropGain);
   const carrier = Math.sin(p * Math.PI * 52);
 
   return Number(((unlock + impulse + drop) * ampScale * carrier).toFixed(4));

@@ -277,3 +277,32 @@ public sealed record ProvenanceValuationResponse(
     string LiquidityGrade,
     DateTimeOffset EvaluatedAtUtc
 );
+
+public sealed record MovementKinematicsRequest(
+    string CalibreId,
+    double WallClockSec,
+    int TimeWarp = 1,
+    double PowerReserveHours = 64.0,
+    double ChronoElapsedMs = 0.0,
+    double WindingBoostRad = 0.0
+);
+
+public sealed record MovementKinematicsSnapshot(
+    string CalibreId,
+    double WallClockSec,
+    int TimeWarp,
+    double EffectiveGearSimSec,
+    double ClampedBalanceFrequencyHz,
+    int ClampedBalanceFrequencyVph,
+    double TourbillonCageRad,
+    double FourthWheelRad,
+    double ThirdWheelRad,
+    double CenterWheelRad,
+    double HourWheelUnwrappedRad,
+    double HourHandRad,
+    double MinuteHandRad,
+    double MainspringBarrelRad,
+    double BalanceWheelRad,
+    double HairspringScale,
+    double EscapeWheelRad
+);

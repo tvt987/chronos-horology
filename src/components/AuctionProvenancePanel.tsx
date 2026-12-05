@@ -277,7 +277,7 @@ export function AuctionProvenancePanel({
                           : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:border-[var(--gold)]'
                       }`}
                     >
-                      <span className="block truncate">
+                      <span className="block break-words leading-snug">
                         {language === 'vi' ? meta.labelVi : meta.labelEn}
                       </span>
                       <span

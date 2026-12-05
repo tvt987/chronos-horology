@@ -31,8 +31,44 @@ export const GEAR_RATIOS = {
   escapeWheelTeeth: 15,
 } as const;
 
+export const GEAR_DIRECTIONS = {
+  tourbillon: '-Z',
+  fourthWheel: '-Z',
+  thirdWheel: '+Z',
+  centerWheel: '-Z',
+  hourWheel: '-Z',
+  mainspringBarrel: '+Z',
+} as const;
+
+export interface TimeWarpedKinematicsSnapshot {
+  calibreId: CalibreId;
+  wallClockSec: number;
+  timeWarp: 1 | 60 | 3600;
+  effectiveGearSimSec: number;
+  clampedBalanceFrequencyHz: number;
+  clampedBalanceFrequencyVph: number;
+  tourbillonCageRad: number;
+  fourthWheelRad: number;
+  thirdWheelRad: number;
+  centerWheelRad: number;
+  hourWheelUnwrappedRad: number;
+  hourHandRad: number;
+  minuteHandRad: number;
+  mainspringBarrelRad: number;
+  balanceWheelRad: number;
+  hairspringScale: number;
+  escapeWheelRad: number;
+}
+
 export function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
+}
+
+export function roundHalfAway(val: number, decimals: number): number {
+  if (val === 0 || !Number.isFinite(val)) return 0;
+  const factor = 10 ** decimals;
+  const sign = val < 0 ? -1 : 1;
+  return (sign * Math.round(Math.abs(val) * factor + 1e-11)) / factor;
 }
 
 /**
@@ -70,7 +106,7 @@ export function computeBalanceAmplitudeDeg(
   if (torqueRatio <= 0.01) return 0;
   const verticalPenalty = orientation === 'vertical' ? (calibre.hasTourbillon ? 9 : 24) : 0;
   const amp = calibre.nominalAmplitudeDeg * (0.48 + 0.52 * torqueRatio) - verticalPenalty;
-  return Number(clamp(amp, 0, 325).toFixed(1));
+  return roundHalfAway(clamp(amp, 0, 325), 1);
 }
 
 /**
@@ -199,6 +235,64 @@ export function computeMovementAngles(params: {
   };
 }
 
+/**
+ * Evaluates coupled gear-train kinematics under 1x / 60x / 3600x time-warp while
+ * clamping the balance wheel, Breguet hairspring, and escape wheel strictly to
+ * real wall-clock 4.0 Hz (28,800 vph) or 5.0 Hz (36,000 vph) to prevent aliasing.
+ */
+export function evaluateTimeWarpedKinematics(params: {
+  calibreId: CalibreId;
+  wallClockSec: number;
+  timeWarp: 1 | 60 | 3600;
+  powerReserveHours: number;
+  chronoElapsedMs?: number;
+  windingBoostRad?: number;
+}): TimeWarpedKinematicsSnapshot {
+  const calibre = getCalibreById(params.calibreId);
+  const reserveRatio = clamp(params.powerReserveHours / calibre.powerReserveHours, 0, 1);
+  const isRunning = reserveRatio > 0.005;
+  const safeWallSec = Math.max(0, params.wallClockSec);
+  const effectiveGearSimSec = isRunning ? safeWallSec * params.timeWarp : 0;
+
+  const gearAngles = computeMovementAngles({
+    calibreId: params.calibreId,
+    simTimeSec: effectiveGearSimSec,
+    chronoElapsedMs: params.chronoElapsedMs ?? 0,
+    powerReserveHours: params.powerReserveHours,
+    realClockTimeSec: effectiveGearSimSec,
+    windingBoostRad: params.windingBoostRad ?? 0,
+  });
+
+  const oscAngles = computeMovementAngles({
+    calibreId: params.calibreId,
+    simTimeSec: safeWallSec,
+    chronoElapsedMs: params.chronoElapsedMs ?? 0,
+    powerReserveHours: params.powerReserveHours,
+  });
+
+  const hourWheelUnwrappedRad = -(effectiveGearSimSec / GEAR_RATIOS.hourWheelPeriodSec) * TWO_PI;
+
+  return {
+    calibreId: params.calibreId,
+    wallClockSec: safeWallSec,
+    timeWarp: params.timeWarp,
+    effectiveGearSimSec,
+    clampedBalanceFrequencyHz: isRunning ? calibre.frequencyHz : 0,
+    clampedBalanceFrequencyVph: isRunning ? calibre.frequencyVph : 0,
+    tourbillonCageRad: Number(gearAngles.tourbillonCageRad.toFixed(6)),
+    fourthWheelRad: Number(gearAngles.fourthWheelRad.toFixed(6)),
+    thirdWheelRad: Number(gearAngles.thirdWheelRad.toFixed(6)),
+    centerWheelRad: Number(gearAngles.centerWheelRad.toFixed(6)),
+    hourWheelUnwrappedRad: Number(hourWheelUnwrappedRad.toFixed(6)),
+    hourHandRad: Number(gearAngles.hourHandRad.toFixed(6)),
+    minuteHandRad: Number(gearAngles.minuteHandRad.toFixed(6)),
+    mainspringBarrelRad: Number(gearAngles.mainspringBarrelRad.toFixed(6)),
+    balanceWheelRad: Number(oscAngles.balanceWheelRad.toFixed(6)),
+    hairspringScale: Number(oscAngles.hairspringScale.toFixed(6)),
+    escapeWheelRad: Number(oscAngles.escapeWheelRad.toFixed(6)),
+  };
+}
+
 const COSC_POSITIONS: Array<{
   id: CoscPositionId;
   labelEn: string;
@@ -246,20 +340,18 @@ export function computeCoscAudit(
 
   const positions: CoscPositionResult[] = COSC_POSITIONS.map((pos) => {
     const amp = computeBalanceAmplitudeDeg(calibreId, reserveRatio, pos.orientation);
-    const rate = Number(
-      (
-        calibre.baseRateSecPerDay +
+    const rate = roundHalfAway(
+      calibre.baseRateSecPerDay +
         pos.poiseOffset * poiseScale +
         thermalDelta +
-        lowTorqueShift
-      ).toFixed(2),
+        lowTorqueShift,
+      2,
     );
-    const beatErr = Number(
-      (
-        calibre.baseBeatErrorMs +
+    const beatErr = roundHalfAway(
+      calibre.baseBeatErrorMs +
         (pos.orientation === 'vertical' ? 0.04 : 0) +
-        (reserveRatio < 0.15 ? 0.14 : 0)
-      ).toFixed(2),
+        (reserveRatio < 0.15 ? 0.14 : 0),
+      2,
     );
     const withinTolerance = rate >= -4.0 && rate <= 6.0 && amp >= 220;
     return {
@@ -275,15 +367,17 @@ export function computeCoscAudit(
   });
 
   const rates = positions.map((p) => p.rateSecPerDay);
-  const meanDailyRate = Number(
-    (rates.reduce((sum, r) => sum + r, 0) / rates.length).toFixed(2),
+  const meanDailyRate = roundHalfAway(
+    rates.reduce((sum, r) => sum + r, 0) / rates.length,
+    2,
   );
 
   const absDeviations = rates.map((r) => Math.abs(r - meanDailyRate));
-  const meanVariation = Number(
-    (absDeviations.reduce((sum, d) => sum + d, 0) / absDeviations.length).toFixed(2),
+  const meanVariation = roundHalfAway(
+    absDeviations.reduce((sum, d) => sum + d, 0) / absDeviations.length,
+    2,
   );
-  const greatestVariation = Number((Math.max(...rates) - Math.min(...rates)).toFixed(2));
+  const greatestVariation = roundHalfAway(Math.max(...rates) - Math.min(...rates), 2);
 
   const horizMean =
     positions
@@ -293,13 +387,15 @@ export function computeCoscAudit(
     positions
       .filter((p) => p.orientation === 'vertical')
       .reduce((s, p) => s + p.rateSecPerDay, 0) / 4;
-  const verticalHorizontalDiff = Number((vertMean - horizMean).toFixed(2));
+  const verticalHorizontalDiff = roundHalfAway(vertMean - horizMean, 2);
 
-  const averageAmplitudeDeg = Number(
-    (positions.reduce((s, p) => s + p.amplitudeDeg, 0) / positions.length).toFixed(1),
+  const averageAmplitudeDeg = roundHalfAway(
+    positions.reduce((s, p) => s + p.amplitudeDeg, 0) / positions.length,
+    1,
   );
-  const beatErrorMs = Number(
-    Math.max(...positions.map((p) => p.beatErrorMs)).toFixed(2),
+  const beatErrorMs = roundHalfAway(
+    Math.max(...positions.map((p) => p.beatErrorMs)),
+    2,
   );
 
   // ISO 3159 COSC Mechanical Wristwatch Criteria

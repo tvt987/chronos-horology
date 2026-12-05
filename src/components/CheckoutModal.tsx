@@ -64,7 +64,7 @@ export function CheckoutModal({
       role="dialog"
       aria-modal="true"
       aria-label={copy.checkoutTitle}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061610]/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061610]/88 p-4"
     >
       <div className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-[3px] border border-[#b58931]/70 bg-[var(--surface)] text-[var(--ink)] shadow-2xl">
         {/* Deep Geneva Racing Emerald Modal Header */}
@@ -148,19 +148,29 @@ export function CheckoutModal({
 
           {/* Live VietQR Image + Bank Coordinates */}
           <div className="mt-5 grid gap-5 md:grid-cols-12">
-            {/* Official Live MBBank VietQR */}
+            {/* Self-Contained EMVCo NAPAS 247 MBBank VietQR (Zero External Network Dependency) */}
             <div className="flex flex-col items-center justify-center rounded-[2px] border border-[var(--gold)]/60 bg-white p-4 text-center md:col-span-6">
-              <img
+              <div
                 data-testid="live-vietqr-img"
-                src={liveQrUrl}
-                alt={`Live MBBank VietQR for ${amountVnd} VND`}
-                className="mx-auto max-h-[300px] w-auto object-contain"
-                loading="eager"
-                decoding="async"
-              />
+                className="mx-auto rounded-[2px] border border-[#dfd5c3] bg-white p-2.5"
+              >
+                <QrSvg
+                  value={emvPayload}
+                  sizePx={208}
+                  label={`MBBank NAPAS 247 VietQR for ${amountVnd} VND`}
+                />
+              </div>
               <p className="mt-2 font-mono-tech text-[10px] font-semibold text-[#413a32]">
                 {copy.liveQrLabel}
               </p>
+              <button
+                type="button"
+                onClick={() => handleCopy('qrurl', liveQrUrl)}
+                className="mt-1.5 inline-flex items-center gap-1 rounded-[2px] border border-[#c5b59b] bg-[#f7f3eb] px-2.5 py-1 font-mono-tech text-[9.5px] font-semibold text-[#171513] transition hover:border-[#b58931]"
+              >
+                <CopyIcon className="h-3 w-3 text-[#8c661b]" />
+                <span>{copiedField === 'qrurl' ? copy.copiedBtn : 'NAPAS 247 URI'}</span>
+              </button>
             </div>
 
             {/* Bank Details + Offline EMVCo SVG QR */}

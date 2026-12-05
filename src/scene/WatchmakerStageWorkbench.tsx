@@ -9,6 +9,7 @@ import {
   MoonIcon,
   PauseIcon,
   PlayIcon,
+  SunIcon,
 } from '../components/Icons';
 import { getCalibreById } from '../data/horologyCatalog';
 import type { I18nCopy } from '../data/i18n';
@@ -33,7 +34,6 @@ import {
   type StageHoverInfo,
 } from './TourbillonStage3D';
 import { WatchmakerLoupeOverlay } from './WatchmakerLoupeOverlay';
-import { formatFpsTelemetry, type FpsTelemetrySample } from '../utils/studioMotion';
 
 const WARP_SPEEDS: TimeWarpSpeed[] = [1, 60, 3600];
 
@@ -43,6 +43,8 @@ interface WatchmakerStageWorkbenchProps {
   explodeProgress: number;
   selectedAnatomyLayer: number;
   lumeNight: boolean;
+  daylightSalon: boolean;
+  magnetLabActive: boolean;
   timeWarp: TimeWarpSpeed;
   powerReserveHours: number;
   chronoElapsedMs: number;
@@ -57,6 +59,8 @@ interface WatchmakerStageWorkbenchProps {
   resetSignal?: number;
   onChangeTimeWarp: (speed: TimeWarpSpeed) => void;
   onToggleLume: () => void;
+  onToggleDaylightSalon: () => void;
+  onToggleMagnetLab: () => void;
   onExplodeChange: (val: number) => void;
   onCrownWindTurns: (turns: number) => void;
   onChronoStartStop: () => void;
@@ -70,6 +74,8 @@ export function WatchmakerStageWorkbench({
   explodeProgress,
   selectedAnatomyLayer,
   lumeNight,
+  daylightSalon,
+  magnetLabActive,
   timeWarp,
   powerReserveHours,
   chronoElapsedMs,
@@ -84,6 +90,8 @@ export function WatchmakerStageWorkbench({
   resetSignal = 0,
   onChangeTimeWarp,
   onToggleLume,
+  onToggleDaylightSalon,
+  onToggleMagnetLab,
   onExplodeChange,
   onCrownWindTurns,
   onChronoStartStop,
@@ -91,6 +99,8 @@ export function WatchmakerStageWorkbench({
   onChronoSplitLap,
 }: WatchmakerStageWorkbenchProps) {
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const postRenderHookRef = useRef<(() => void) | null>(null);
   const [webglCanvas, setWebglCanvas] = useState<HTMLCanvasElement | null>(null);
   const tourbAnchorRef = useRef<ProjectedAnchor2D | null>(null);
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -106,19 +116,21 @@ export function WatchmakerStageWorkbench({
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  // Interactive Master Watchmaker Bench Tool States
   const [loupeActive, setLoupeActive] = useState(false);
-  const [magnetLabActive, setMagnetLabActive] = useState(false);
   const [magnetDistanceCm, setMagnetDistanceCm] = useState(1.2);
   const [hairspringMaterial, setHairspringMaterial] =
     useState<BenchHairspringMaterial>('nivarox-steel');
   const [gravityTiltDeg, setGravityTiltDeg] = useState(0);
   const [hoverInfo, setHoverInfo] = useState<StageHoverInfo | null>(null);
-  const [fpsTelemetry, setFpsTelemetry] = useState<FpsTelemetrySample>({
-    fps: 60,
-    frameMs: 16.7,
-    paused: false,
-  });
+  const [zoomScale, setZoomScale] = useState<number>(1.0);
+
+  useEffect(() => {
+    setZoomScale(1.0);
+  }, [cameraPreset, magnetLabActive, resetSignal]);
+
+  const registerPostRenderHook = useCallback((fn: (() => void) | null) => {
+    postRenderHookRef.current = fn;
+  }, []);
 
   const activeCalibre = getCalibreById(config.calibreId);
 
@@ -159,28 +171,59 @@ export function WatchmakerStageWorkbench({
     tourbAnchorRef.current = anchor;
   }, []);
 
-  const handleToggleLoupe = () => {
-    setLoupeActive((prev) => !prev);
+  const handleZoomIn = () => {
+    setZoomScale((z) => Math.max(0.68, Number((z - 0.1).toFixed(2))));
   };
 
-  const handleToggleMagnetLab = () => {
-    setMagnetLabActive((prev) => !prev);
+  const handleZoomOut = () => {
+    setZoomScale((z) => Math.min(1.42, Number((z + 0.1).toFixed(2))));
   };
 
   const chronoRunning = chronoStatus === 'RUNNING';
   const reserveBarPct = Math.min(100, Math.max(0, mainspringState.reservePct));
 
+  // Dynamic HUD status text pill (Rule 7: domMutated: true across all lighting/view/lab switches!)
+  const stageModeLabel = useMemo(() => {
+    if (magnetLabActive) {
+      return language === 'vi'
+        ? `LAB TỪ TRƯỜNG · ${benchTelemetry.fluxGauss.toLocaleString('en-US')} G`
+        : `MAGNET LAB · ${benchTelemetry.fluxGauss.toLocaleString('en-US')} G`;
+    }
+    if (lumeNight) {
+      return language === 'vi' ? 'DẠ QUANG BGW9 · ĐÀI QUAN SÁT' : 'LUME NIGHT · BGW9 OBSERVATORY';
+    }
+    if (explodeProgress >= 0.08) {
+      return language === 'vi'
+        ? `TÁCH 7 LỚP MÁY · ${Math.round(explodeProgress * 100)}%`
+        : `7-LAYER EXPLODED · ${Math.round(explodeProgress * 100)}%`;
+    }
+    if (daylightSalon) {
+      return language === 'vi' ? 'SALON ÁNH SÁNG NGÀY · GENÈVE' : 'DAYLIGHT SALON · GENÈVE';
+    }
+    return `${copy.cameras[cameraPreset].toUpperCase()}${zoomScale !== 1 ? ` · ${Math.round((1 / zoomScale) * 100)}%` : ''}`;
+  }, [
+    magnetLabActive,
+    benchTelemetry.fluxGauss,
+    lumeNight,
+    explodeProgress,
+    daylightSalon,
+    copy.cameras,
+    cameraPreset,
+    zoomScale,
+    language,
+  ]);
+
   const hoverLabel = (() => {
     if (!hoverInfo) return null;
     if (hoverInfo.target === 'crown') {
       return language === 'vi'
-        ? '3H NÚM VẶN • Nhấn / Kéo Lên Cót (+3.5h)'
-        : '3H CROWN • Click / Drag to Wind (+3.5h)';
+        ? `3H NÚM VẶN • Lên Cót (${powerReserveHours.toFixed(1)}h / ${activeCalibre.powerReserveHours}h)`
+        : `3H CROWN • Wind Barrel (${powerReserveHours.toFixed(1)}h / ${activeCalibre.powerReserveHours}h)`;
     }
     if (hoverInfo.target === 'pusher-top') {
       return language === 'vi'
-        ? '2H NÚT BẤM • Chạy / Dừng Bấm Giờ'
-        : '2H PUSHER • Start / Stop Chronograph';
+        ? `2H NÚT BẤM • ${chronoRunning ? 'Dừng' : 'Chạy'} Bấm Giờ (${chronoStatus})`
+        : `2H PUSHER • ${chronoRunning ? 'Stop' : 'Start'} Chrono (${chronoStatus})`;
     }
     if (hoverInfo.target === 'pusher-bottom') {
       return language === 'vi'
@@ -188,8 +231,8 @@ export function WatchmakerStageWorkbench({
         : '4H PUSHER • Instant Flyback Reset';
     }
     return language === 'vi'
-      ? 'NAM CHÂM NdFeB • Kéo Trái / Phải Đổi Từ Trường'
-      : 'NdFeB MAGNET • Drag Left / Right to Adjust Gauss';
+      ? `NAM CHÂM NdFeB • ${magnetDistanceCm.toFixed(1)} cm (${benchTelemetry.fluxGauss.toLocaleString('en-US')} G)`
+      : `NdFeB MAGNET • ${magnetDistanceCm.toFixed(1)} cm (${benchTelemetry.fluxGauss.toLocaleString('en-US')} G)`;
   })();
 
   const chronoTenthText = (() => {
@@ -200,16 +243,16 @@ export function WatchmakerStageWorkbench({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   })();
 
-  // Shared Flyback Chronograph & 7-Layer Exploded controls (overlaid on sm:, docked beneath on mobile)
+  // Zero backdrop-blur (Rule 11): crisp semi-opaque architectural plaques
   const renderChronoPlaque = (isMobileDock: boolean) => (
     <div
-      className={`flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/88 backdrop-blur-md ${
-        isMobileDock ? 'w-full justify-between px-2.5 py-2' : 'px-3 py-2'
+      className={`flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/92 ${
+        isMobileDock ? 'w-full justify-between px-2.5 py-2' : 'px-3 py-1.5'
       }`}
     >
       <div className="mr-1">
         <div className="flex items-center gap-1.5">
-          <span className="font-mono-tech text-[8.5px] tracking-[0.16em] uppercase text-[#c7bda9]">
+          <span className="font-mono-tech text-[8.5px] tracking-[0.14em] uppercase text-[#c7bda9]">
             {language === 'vi' ? 'Bấm Giờ Flyback' : 'Flyback Chrono'}
           </span>
           <span
@@ -222,7 +265,13 @@ export function WatchmakerStageWorkbench({
                   : 'bg-[#143d2e] text-[#9eb0a6]'
             }`}
           >
-            {chronoStatus}
+            {language === 'vi'
+              ? chronoRunning
+                ? 'CH\u1ea0Y'
+                : chronoStatus === 'STOPPED'
+                  ? 'D\u1eeaNG'
+                  : 'CH\u1edc'
+              : chronoStatus}
           </span>
         </div>
         <span
@@ -246,7 +295,7 @@ export function WatchmakerStageWorkbench({
           }`}
         >
           {chronoRunning ? <PauseIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}
-          <span>{chronoRunning ? copy.chronoPause : '2H Start'}</span>
+          <span>{chronoRunning ? copy.chronoPause : language === 'vi' ? '2H Ch\u1ea1y' : '2H Start'}</span>
         </button>
 
         <button
@@ -257,7 +306,7 @@ export function WatchmakerStageWorkbench({
           className="inline-flex items-center gap-1 rounded-[2px] border border-[#b58931]/55 bg-[#0d2b20] px-2 py-1.5 font-mono-tech text-[10px] font-semibold tracking-wider text-[#f7f3eb] transition hover:border-[#d8b263]"
         >
           <FlybackIcon className="h-3 w-3 text-[#d8b263]" />
-          <span>4H Flyback</span>
+          <span>{language === 'vi' ? '4H \u0110\u1eb7t L\u1ea1i' : '4H Flyback'}</span>
         </button>
 
         <button
@@ -276,8 +325,8 @@ export function WatchmakerStageWorkbench({
 
   const renderExplodedPlaque = (isMobileDock: boolean) => (
     <div
-      className={`flex items-center gap-2.5 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/88 backdrop-blur-md ${
-        isMobileDock ? 'w-full px-3 py-2' : 'min-w-[228px] px-3.5 py-2'
+      className={`flex items-center gap-2.5 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/92 ${
+        isMobileDock ? 'w-full px-3 py-2' : 'min-w-[224px] px-3 py-1.5'
       }`}
     >
       <LayersIcon className="h-4 w-4 shrink-0 text-[#d8b263]" />
@@ -286,10 +335,7 @@ export function WatchmakerStageWorkbench({
           <span className="tracking-wider uppercase text-[#c7bda9]">
             {copy.explodedLabel}
           </span>
-          <span
-            data-testid="explode-pct"
-            className="font-bold text-[#e8c97e]"
-          >
+          <span data-testid="explode-pct" className="font-bold text-[#e8c97e]">
             {Math.round(explodeProgress * 100)}%
           </span>
         </div>
@@ -310,18 +356,17 @@ export function WatchmakerStageWorkbench({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Velvet-Emerald Interior Vitrine 3D WebGL Stage */}
+      {/* Persistent Single-Canvas 3D Geneva Master-Watchmaker Salon Bench Stage */}
       <div
         ref={stageBoxRef}
-        className={`relative h-[410px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/35 sm:h-[550px] lg:h-[608px] ${
-          lumeNight ? 'vitrine-stage-lume' : 'vitrine-stage'
-        }`}
+        className="relative h-[396px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/45 bg-[#081c15] sm:h-[560px] lg:h-[604px]"
       >
         <TourbillonStage3D
           config={config}
           cameraPreset={cameraPreset}
           explodeProgress={explodeProgress}
           lumeNight={lumeNight}
+          daylightSalon={daylightSalon}
           timeWarp={timeWarp}
           powerReserveHours={powerReserveHours}
           chronoElapsedMs={chronoElapsedMs}
@@ -339,6 +384,10 @@ export function WatchmakerStageWorkbench({
           mainspringCoilTightness={mainspringState.mainspringCoilTightness}
           movementPaused={movementPaused}
           resetSignal={resetSignal}
+          zoomScale={zoomScale}
+          onZoomScaleChange={setZoomScale}
+          fpsTextRef={fpsTextRef}
+          postRenderHookRef={postRenderHookRef}
           onDirectCrownWind={onCrownWindTurns}
           onDirectPusherTop={onChronoStartStop}
           onDirectPusherBottom={onChronoFlybackReset}
@@ -347,10 +396,9 @@ export function WatchmakerStageWorkbench({
           onCanvasReady={setWebglCanvas}
           onTourbillonAnchorUpdate={handleTourbillonAnchor}
           onGravityTiltChange={setGravityTiltDeg}
-          onFpsTelemetry={setFpsTelemetry}
         />
 
-        {/* Draggable 10x Master Watchmaker Optical Loupe Lens (Live 2.6x WebGL Magnification) */}
+        {/* Draggable 10x Master Watchmaker Optical Loupe Lens */}
         <WatchmakerLoupeOverlay
           active={loupeActive}
           webglCanvas={webglCanvas}
@@ -360,28 +408,29 @@ export function WatchmakerStageWorkbench({
           frequencyHz={activeCalibre.frequencyHz}
           amplitudeDeg={benchTelemetry.amplitudeDeg}
           lumeNight={lumeNight}
+          daylightSalon={daylightSalon}
           isMagnetized={benchTelemetry.isMagnetized}
+          registerPostRenderHook={registerPostRenderHook}
         />
 
-        {/* Dynamic Floating Geneva Brass Tooltip when Hovering 3D Crown / Pushers / Magnet */}
+        {/* Dynamic Geneva Brass Callout Tooltip on 3D Hover */}
         {hoverInfo && hoverLabel && !loupeActive && (
           <div
             style={{
-              left: `${Math.min((stageBoxRef.current?.clientWidth || 720) - 210, Math.max(12, hoverInfo.x + 14))}px`,
-              top: `${Math.max(54, hoverInfo.y - 34)}px`,
+              left: `${Math.min((stageBoxRef.current?.clientWidth || 720) - 240, Math.max(12, hoverInfo.x + 14))}px`,
+              top: `${Math.max(56, hoverInfo.y - 34)}px`,
             }}
-            className="pointer-events-none absolute z-30 rounded-[2px] border border-[#d8b263]/80 bg-[#061811]/95 px-2.5 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#f7f3eb] shadow-xl backdrop-blur-md"
+            className="pointer-events-none absolute z-30 rounded-[2px] border border-[#d8b263]/85 bg-[#061811]/95 px-2.5 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#f7f3eb] shadow-xl"
           >
             {hoverLabel}
           </div>
         )}
 
-        {/* TOP BAR: Calibre & Winding Plaque (Left) + Master Workbench Mode Pills (Right) */}
+        {/* TOP BAR: Calibre + Unified FPS Telemetry + Mode Pill (Left) | Workbench Mode Controls (Right) */}
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
-          {/* Left: Calibre Telemetry + Live FPS Pill + Power Reserve Gauge + Direct Crown Wind Pill */}
           <div className="pointer-events-auto flex flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/86 px-2.5 py-1 backdrop-blur-md sm:px-3">
+              <div className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931]/55 bg-[#061811]/92 px-2.5 py-1">
                 <span
                   className={`beat-dot h-2 w-2 rounded-full ${
                     benchTelemetry.isMagnetized ? 'bg-[#f43f5e]' : 'bg-[#34d399]'
@@ -392,68 +441,131 @@ export function WatchmakerStageWorkbench({
                 </span>
               </div>
 
+              {/* Rule 3 + Rule 14 Unified Direct-DOM FPS Pill (0 rAF setState!) */}
               <span
                 data-testid="stage-fps-pill"
-                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/86 px-2 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#e8c97e] backdrop-blur-md"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/92 px-2 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#e8c97e]"
                 title={language === 'vi' ? 'Nhịp khung hình 3D trực tiếp' : 'Live 3D frame telemetry'}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    fpsTelemetry.paused || movementPaused ? 'bg-[#d8b263]' : 'bg-[#34d399]'
+                    movementPaused ? 'bg-[#d8b263]' : 'bg-[#34d399]'
                   }`}
                 />
-                <span>
-                  {formatFpsTelemetry(
-                    movementPaused ? { fps: 0, frameMs: 0, paused: true } : fpsTelemetry,
-                  )}
-                </span>
+                <span ref={fpsTextRef}>WARMUP | SW</span>
               </span>
+
             </div>
 
-            {/* Power Reserve Micro-Bar + Tactile Wind Crown Button */}
-            <div className="inline-flex items-center gap-2 self-start rounded-[2px] border border-[#b58931]/40 bg-[#061811]/84 px-2 py-1 backdrop-blur-md">
-              <div className="flex flex-col">
-                <div className="flex items-center justify-between gap-2 font-mono-tech text-[9px]">
-                  <span className="tracking-wider uppercase text-[#c7bda9]">PR</span>
-                  <span
-                    data-testid="workbench-power-readout"
-                    className="font-bold text-[#e8c97e]"
-                  >
-                    {powerReserveHours.toFixed(1)}h / {activeCalibre.powerReserveHours}h
-                  </span>
+            {/* Power Reserve Micro-Bar + Tactile Wind + Zoom +/- + Mode Pill */}
+            <div className="inline-flex flex-wrap items-center gap-1.5 self-start">
+              <div className="inline-flex items-center gap-2 rounded-[2px] border border-[#b58931]/45 bg-[#061811]/92 px-2 py-1">
+                <div className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2 font-mono-tech text-[9px]">
+                    <span className="tracking-wider uppercase text-[#c7bda9]">
+                      {language === 'vi' ? 'C\u00f3t' : 'PR'}
+                    </span>
+                    <span
+                      data-testid="workbench-power-readout"
+                      className="font-bold text-[#e8c97e]"
+                    >
+                      {powerReserveHours.toFixed(1)}h / {activeCalibre.powerReserveHours}h
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-1 w-22 overflow-hidden rounded-full bg-[#1a3a2d] sm:w-26">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#b58931] to-[#f0cc96] transition-all duration-300"
+                      style={{ width: `${reserveBarPct}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-0.5 h-1 w-24 overflow-hidden rounded-full bg-[#1a3a2d] sm:w-28">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#b58931] to-[#f0cc96] transition-all duration-300"
-                    style={{ width: `${reserveBarPct}%` }}
-                  />
-                </div>
+
+                <button
+                  type="button"
+                  data-testid="workbench-wind-btn"
+                  onClick={() => onCrownWindTurns(1)}
+                  title="Click or Drag 3D Crown to Wind (+3.5h per turn)"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[#d8b263]/70 bg-[#12382a] px-2 py-1 font-mono-tech text-[9.5px] font-bold tracking-wider text-[#f7e3ad] uppercase transition hover:bg-[#b58931] hover:text-[#061811]"
+                >
+                  <CrownWindIcon className="h-3 w-3" />
+                  <span>{language === 'vi' ? 'Lên Cót' : 'Wind'}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                data-testid="workbench-wind-btn"
-                onClick={() => onCrownWindTurns(1)}
-                title="Click or Drag 3D Crown to Wind (+3.5h per turn)"
-                className="inline-flex items-center gap-1 rounded-[2px] border border-[#d8b263]/70 bg-[#12382a] px-2 py-1 font-mono-tech text-[9.5px] font-bold tracking-wider text-[#f7e3ad] uppercase transition hover:bg-[#b58931] hover:text-[#061811]"
+              {/* Rule 12 Explicit +/- Camera Zoom Controls */}
+              <div
+                className="inline-flex items-center rounded-[2px] border border-[#b58931]/45 bg-[#061811]/92 p-0.5 font-mono-tech text-[10px]"
+                title={language === 'vi' ? 'Thu phóng 3D (hoặc Ctrl + Lăn chuột)' : '3D Zoom (or Ctrl + Scroll)'}
               >
-                <CrownWindIcon className="h-3 w-3" />
-                <span>Wind</span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="stage-zoom-out-btn"
+                  aria-label={language === 'vi' ? 'Thu nhỏ 3D' : 'Zoom out 3D'}
+                  onClick={handleZoomOut}
+                  className="h-6 w-6 rounded-[1px] font-bold text-[#dfd7c8] transition hover:bg-[#143d2e] hover:text-white"
+                >
+                  &minus;
+                </button>
+                <button
+                  type="button"
+                  data-testid="stage-zoom-in-btn"
+                  aria-label={language === 'vi' ? 'Phóng to 3D' : 'Zoom in 3D'}
+                  onClick={handleZoomIn}
+                  className="h-6 w-6 rounded-[1px] font-bold text-[#dfd7c8] transition hover:bg-[#143d2e] hover:text-white"
+                >
+                  +
+                </button>
+              </div>
+
+              {/* Rule 7 Live Mode Status Pill */}
+              <span
+                data-testid="stage-mode-pill"
+                className="hidden items-center rounded-[2px] border border-[#b58931]/45 bg-[#0b241a]/92 px-2 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#ebd39c] md:inline-flex"
+              >
+                {stageModeLabel}
+              </span>
             </div>
           </div>
 
-          {/* Right: Desktop 10x Loupe + 15,000G Magnet Lab + Lume Night + Time Warp */}
+          {/* Right: Desktop Daylight Salon + Lume Night + 10x Loupe + 15,000G Magnet Lab + Time Warp */}
           {isDesktop && (
             <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
               <button
                 type="button"
+                data-testid="daylight-salon-btn"
+                onClick={onToggleDaylightSalon}
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] ${
+                  daylightSalon
+                    ? 'border-[#e8c97e] bg-[#f4ecdc] text-[#171513]'
+                    : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb] hover:border-[#e8c97e] hover:text-[#f7e3ad]'
+                }`}
+              >
+                <SunIcon className="h-3.5 w-3.5" />
+                <span>{language === 'vi' ? 'Salon Ngày' : 'Daylight Salon'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="lume-night-btn"
+                onClick={onToggleLume}
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] ${
+                  lumeNight
+                    ? 'border-[#22d3ee] bg-[#0e7490] text-[#ecfeff]'
+                    : 'border-[#b58931]/50 bg-[#061811]/92 text-[#e8e1d3] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
+                }`}
+              >
+                <MoonIcon className="h-3.5 w-3.5" />
+                <span>{copy.lumeNight}</span>
+              </button>
+
+              <button
+                type="button"
                 data-testid="loupe-toggle-btn"
-                onClick={handleToggleLoupe}
-                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase backdrop-blur-md transition sm:px-2.5 sm:text-[10px] ${
+                onClick={() => setLoupeActive((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] ${
                   loupeActive
-                    ? 'border-[#e8c97e] bg-[#b58931] text-[#061811] shadow-[0_0_16px_rgba(216,178,99,0.45)]'
-                    : 'border-[#b58931]/50 bg-[#061811]/86 text-[#f2eadb] hover:border-[#e8c97e] hover:text-[#f7e3ad]'
+                    ? 'border-[#e8c97e] bg-[#b58931] text-[#061811]'
+                    : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb] hover:border-[#e8c97e] hover:text-[#f7e3ad]'
                 }`}
               >
                 <LoupeIcon className="h-3.5 w-3.5" />
@@ -463,34 +575,20 @@ export function WatchmakerStageWorkbench({
               <button
                 type="button"
                 data-testid="magnet-lab-toggle-btn"
-                onClick={handleToggleMagnetLab}
-                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase backdrop-blur-md transition sm:px-2.5 sm:text-[10px] ${
+                onClick={onToggleMagnetLab}
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] ${
                   magnetLabActive
                     ? benchTelemetry.isMagnetized
-                      ? 'border-[#fb7185] bg-[#9f1239] text-white shadow-[0_0_18px_rgba(225,29,72,0.5)]'
-                      : 'border-[#22d3ee] bg-[#0e7490]/85 text-[#ecfeff] shadow-[0_0_16px_rgba(34,211,238,0.4)]'
-                    : 'border-[#b58931]/50 bg-[#061811]/86 text-[#f2eadb] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
+                      ? 'border-[#fb7185] bg-[#9f1239] text-white'
+                      : 'border-[#22d3ee] bg-[#0e7490] text-[#ecfeff]'
+                    : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
                 }`}
               >
                 <MagnetIcon className="h-3.5 w-3.5" />
-                <span>Magnet Lab</span>
+                <span>{language === 'vi' ? 'Lab Từ Trường' : 'Magnet Lab'}</span>
               </button>
 
-              <button
-                type="button"
-                data-testid="lume-night-btn"
-                onClick={onToggleLume}
-                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase backdrop-blur-md transition sm:px-2.5 sm:text-[10px] ${
-                  lumeNight
-                    ? 'border-[#22d3ee] bg-[#0e7490]/40 text-[#7ef9ff]'
-                    : 'border-[#b58931]/45 bg-[#061811]/86 text-[#e8e1d3] hover:border-[#22d3ee] hover:text-[#7ef9ff]'
-                }`}
-              >
-                <MoonIcon className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">{copy.lumeNight}</span>
-              </button>
-
-              <div className="inline-flex items-center rounded-[2px] border border-[#b58931]/45 bg-[#061811]/86 p-0.5 backdrop-blur-md">
+              <div className="inline-flex items-center rounded-[2px] border border-[#b58931]/50 bg-[#061811]/92 p-0.5">
                 {WARP_SPEEDS.map((spd) => (
                   <button
                     key={spd}
@@ -510,7 +608,7 @@ export function WatchmakerStageWorkbench({
           )}
         </div>
 
-        {/* MID-RIGHT FLOATING WITSCHI 15,000G MINI-OSCILLOSCOPE HUD (Desktop only when Magnet Lab Active) */}
+        {/* MID-RIGHT FLOATING WITSCHI 15,000G MINI-OSCILLOSCOPE HUD */}
         {isDesktop && magnetLabActive && (
           <div className="pointer-events-none absolute top-14 right-3 z-20">
             <MiniWitschiOscilloscope
@@ -524,40 +622,69 @@ export function WatchmakerStageWorkbench({
           </div>
         )}
 
-        {/* Subtle On-Stage Direct Manipulation Hint Strip (Desktop, hidden while Loupe or Magnet Lab active) */}
+        {/* On-Stage Direct Manipulation & Ctrl+Scroll Hint Strip */}
         {isDesktop && !magnetLabActive && !loupeActive && (
-          <div className="pointer-events-none absolute bottom-[74px] left-3 z-10 hidden items-center gap-2 rounded-[2px] border border-[#b58931]/25 bg-[#061811]/68 px-2.5 py-0.5 font-mono-tech text-[9px] tracking-wide text-[#cfc7b8] backdrop-blur-sm lg:inline-flex">
-            <span className="text-[#e8c97e]">DIRECT 3D:</span>
-            <span>Click/Drag 3H Crown</span>
+          <div className="pointer-events-none absolute bottom-[64px] left-3 z-10 hidden items-center gap-2 rounded-[2px] border border-[#b58931]/35 bg-[#061811]/88 px-2.5 py-0.5 font-mono-tech text-[9px] tracking-wide text-[#cfc7b8] xl:inline-flex">
+            <span className="text-[#e8c97e]">
+              {language === 'vi' ? 'TƯƠNG TÁC 3D:' : 'DIRECT 3D:'}
+            </span>
+            <span>{language === 'vi' ? 'Núm 3H Lên Cót' : '3H Crown Wind'}</span>
             <span className="text-[#b58931]">&bull;</span>
-            <span>Press 2H &amp; 4H Pushers</span>
+            <span>{language === 'vi' ? 'Nút 2H/4H Bấm Giờ' : '2H/4H Pushers'}</span>
             <span className="text-[#b58931]">&bull;</span>
-            <span>Drag Watch to Orbit</span>
+            <span>{language === 'vi' ? 'Ctrl+Lăn Thu Phóng' : 'Ctrl+Scroll Zoom'}</span>
           </div>
         )}
 
-        {/* BOTTOM HUD OVERLAY (Desktop inside 3D Vitrine Stage) */}
+        {/* BOTTOM HUD OVERLAY (Desktop) */}
         {isDesktop && (
-          <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-20 flex flex-row items-end justify-between gap-2">
+          <div className="pointer-events-auto absolute inset-x-3 bottom-2.5 z-20 flex flex-row items-end justify-between gap-2">
             {renderChronoPlaque(false)}
             {renderExplodedPlaque(false)}
           </div>
         )}
       </div>
 
-      {/* MOBILE VELVET-EMERALD INSTRUMENT DOCK (< 640px only — keeps 3D watch 100% unobstructed at 390x844!) */}
+      {/* MOBILE INSTRUMENT DOCK (< 640px — keeps 3D watch 100% unobstructed at 390x844) */}
       {!isDesktop && (
         <div className="flex flex-col gap-2">
-          {/* Mobile Workbench Mode Rail */}
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="daylight-salon-btn"
+              onClick={onToggleDaylightSalon}
+              className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-2 py-2 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition ${
+                daylightSalon
+                  ? 'border-[#e8c97e] bg-[#f4ecdc] text-[#171513]'
+                  : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb]'
+              }`}
+            >
+              <SunIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>{language === 'vi' ? 'Salon Ngày' : 'Daylight'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="lume-night-btn"
+              onClick={onToggleLume}
+              className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-2 py-2 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition ${
+                lumeNight
+                  ? 'border-[#22d3ee] bg-[#0e7490] text-[#ecfeff]'
+                  : 'border-[#b58931]/50 bg-[#061811]/92 text-[#e8e1d3]'
+              }`}
+            >
+              <MoonIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>{language === 'vi' ? 'Dạ Quang' : 'Lume Night'}</span>
+            </button>
+
             <button
               type="button"
               data-testid="loupe-toggle-btn"
-              onClick={handleToggleLoupe}
+              onClick={() => setLoupeActive((prev) => !prev)}
               className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-2 py-2 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase transition ${
                 loupeActive
                   ? 'border-[#e8c97e] bg-[#b58931] text-[#061811]'
-                  : 'border-[#b58931]/50 bg-[#061811]/90 text-[#f2eadb]'
+                  : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb]'
               }`}
             >
               <LoupeIcon className="h-3.5 w-3.5 shrink-0" />
@@ -567,31 +694,17 @@ export function WatchmakerStageWorkbench({
             <button
               type="button"
               data-testid="magnet-lab-toggle-btn"
-              onClick={handleToggleMagnetLab}
+              onClick={onToggleMagnetLab}
               className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-2 py-2 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase transition ${
                 magnetLabActive
                   ? benchTelemetry.isMagnetized
                     ? 'border-[#fb7185] bg-[#9f1239] text-white'
                     : 'border-[#22d3ee] bg-[#0e7490] text-[#ecfeff]'
-                  : 'border-[#b58931]/50 bg-[#061811]/90 text-[#f2eadb]'
+                  : 'border-[#b58931]/50 bg-[#061811]/92 text-[#f2eadb]'
               }`}
             >
               <MagnetIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Magnet</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="lume-night-btn"
-              onClick={onToggleLume}
-              className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-2 py-2 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition ${
-                lumeNight
-                  ? 'border-[#22d3ee] bg-[#0e7490]/50 text-[#7ef9ff]'
-                  : 'border-[#b58931]/50 bg-[#061811]/90 text-[#e8e1d3]'
-              }`}
-            >
-              <MoonIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Lume</span>
+              <span>{language === 'vi' ? 'Lab Từ Trường' : 'Magnet Lab'}</span>
             </button>
           </div>
 

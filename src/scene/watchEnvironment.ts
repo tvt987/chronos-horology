@@ -60,10 +60,19 @@ export function buildWatchAtelierEnvironment(
   crystalStrip.lookAt(0, 0, 0);
   envScene.add(crystalStrip);
 
-  // Subtle ruby-tinted lower bounce card
+  // Broad front champagne salon softbox so +Z bezel & skeleton gears gleam warmly
+  const frontSoftbox = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff5e4, side: THREE.DoubleSide }),
+  );
+  frontSoftbox.position.set(2.0, 3.8, 13.5);
+  frontSoftbox.lookAt(0, 0, 0);
+  envScene.add(frontSoftbox);
+
+  // Warm walnut & brass lower table bounce card
   const lowerBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 6),
-    new THREE.MeshBasicMaterial({ color: 0x2c1b22, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(16, 8),
+    new THREE.MeshBasicMaterial({ color: 0x5c4428, side: THREE.DoubleSide }),
   );
   lowerBounce.position.set(0, -10, 5);
   lowerBounce.lookAt(0, 0, 0);

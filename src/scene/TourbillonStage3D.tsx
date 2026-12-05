@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import {
   clampFrameDelta,
-  createFpsTelemetrySampler,
   frameDamping,
   shouldRunRafLoop,
   subscribeReducedMotion,
-  type FpsTelemetrySample,
 } from '../utils/studioMotion';
+import { ClientPerfTelemetryGuard } from '../utils/clientPerfTelemetryGuard';
 import {
   getCalibreById,
   getCaseMetalById,
@@ -23,6 +22,15 @@ import type {
   WatchConfiguration,
 } from '../types/horology';
 import { createCasebackTexture } from './casebackTexture';
+import { createGenevaWatchmakerBenchAssembly } from './genevaSalonBench3D';
+import {
+  createCotesDeGeneveGuillocheMaterial,
+  createGenevaSalonCoveDome,
+  createSapphireCrystalARMaterial,
+  createSuperLumiNovaNightMaterial,
+  mergeCompatibleGeometries,
+  normalizePlanarBoxUVs,
+} from './horologyShaders';
 import { createHorseshoeMagnetAssembly } from './magnetLab3D';
 import {
   buildWatchAtelierEnvironment,
@@ -32,6 +40,32 @@ import {
 } from './watchEnvironment';
 
 export type InteractiveTargetId = 'crown' | 'pusher-top' | 'pusher-bottom' | 'magnet';
+export type RenderTier = 'high-gpu' | 'balanced-swiftshader';
+
+export interface TvtStageMetrics {
+  mode: 'threejs';
+  sceneHasEnvironment: boolean;
+  totalTriangles: number;
+  drawCalls: number;
+  activeCustomShaders: number;
+  pbrTextureCount: number;
+  hasShadows: boolean;
+  hasRaycast: boolean;
+  renderTier: RenderTier;
+  fpsRolling: number;
+  frameMsAvg: number;
+  warmupFramesSkipped: number;
+  heroLineOfSightRatio: number;
+  heroLineOfSightClear: boolean;
+  paused: boolean;
+  disposed: boolean;
+}
+
+declare global {
+  interface Window {
+    __TVT_STAGE_METRICS__?: TvtStageMetrics;
+  }
+}
 
 export interface StageHoverInfo {
   target: InteractiveTargetId;
@@ -49,6 +83,7 @@ interface TourbillonStage3DProps {
   cameraPreset: CameraPresetId;
   explodeProgress: number;
   lumeNight: boolean;
+  daylightSalon?: boolean;
   timeWarp: TimeWarpSpeed;
   powerReserveHours: number;
   chronoElapsedMs: number;
@@ -66,6 +101,10 @@ interface TourbillonStage3DProps {
   mainspringCoilTightness?: number;
   movementPaused?: boolean;
   resetSignal?: number;
+  zoomScale?: number;
+  onZoomScaleChange?: (nextZoom: number) => void;
+  fpsTextRef?: RefObject<HTMLSpanElement | null>;
+  postRenderHookRef?: RefObject<(() => void) | null>;
   onDirectCrownWind?: (turns: number) => void;
   onDirectPusherTop?: () => void;
   onDirectPusherBottom?: () => void;
@@ -74,7 +113,6 @@ interface TourbillonStage3DProps {
   onCanvasReady?: (canvas: HTMLCanvasElement | null) => void;
   onTourbillonAnchorUpdate?: (anchor: ProjectedAnchor2D) => void;
   onGravityTiltChange?: (tiltDeg: number) => void;
-  onFpsTelemetry?: (sample: FpsTelemetrySample) => void;
 }
 
 interface CameraTargetState {
@@ -82,24 +120,43 @@ interface CameraTargetState {
   look: THREE.Vector3;
 }
 
-const CAMERA_PRESETS: Record<CameraPresetId, { pos: [number, number, number]; look: [number, number, number] }> = {
-  hero: { pos: [2.75, -1.05, 7.65], look: [0, -0.05, 0] },
-  tourbillon: { pos: [0.35, -1.05, 2.85], look: [0, -0.78, 0.08] },
-  crown: { pos: [6.4, -0.45, 2.75], look: [0.25, 0, 0] },
-  caseback: { pos: [-0.95, -0.25, -7.9], look: [0, 0, -0.24] },
-  exploded: { pos: [6.2, 1.85, 7.35], look: [0, -0.05, 0.25] },
-  lume: { pos: [0.85, -0.35, 7.2], look: [0, -0.05, 0] },
-  flatlay: { pos: [0, 0, 8.3], look: [0, 0, 0] },
+const CAMERA_PRESETS: Record<
+  CameraPresetId,
+  { pos: [number, number, number]; look: [number, number, number] }
+> = {
+  hero: { pos: [2.15, 1.32, 10.15], look: [0, -0.28, -0.35] },
+  tourbillon: { pos: [0.35, -0.82, 3.25], look: [0, -0.78, 0.06] },
+  crown: { pos: [6.25, 0.35, 3.15], look: [0.25, -0.15, -0.1] },
+  caseback: { pos: [-0.85, 0.18, -8.35], look: [0, 0, -0.28] },
+  exploded: { pos: [6.85, 2.55, 7.25], look: [0, -0.22, 0.35] },
+  lume: { pos: [1.18, 0.82, 9.95], look: [0, -0.24, -0.28] },
+  flatlay: { pos: [0, 0.22, 9.85], look: [0, -0.24, -0.15] },
 };
 
 const MAGNET_LAB_CAMERA: { pos: [number, number, number]; look: [number, number, number] } = {
-  pos: [0.35, -0.35, 11.8],
-  look: [0.22, -0.22, 0],
+  pos: [-0.42, 0.96, 11.65],
+  look: [-0.55, -0.28, -0.18],
 };
 
-/**
- * Generates an extruded mechanical toothed gear with hollowed horological spokes.
- */
+const SOFTWARE_GPU_RE =
+  /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
+
+function detectIsSoftwareGpu(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
+  if (!gl) return true;
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = ext
+      ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '')
+      : String(gl.getParameter(gl.RENDERER) ?? '');
+    const vendorStr = ext
+      ? String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) ?? '')
+      : String(gl.getParameter(gl.VENDOR) ?? '');
+    return SOFTWARE_GPU_RE.test(rendererStr) || SOFTWARE_GPU_RE.test(vendorStr);
+  } catch {
+    return false;
+  }
+}
+
 function createGearGeometry(
   teeth: number,
   outerR: number,
@@ -107,7 +164,7 @@ function createGearGeometry(
   hubR: number,
   thickness: number,
   spokes = 5,
-): THREE.ExtrudeGeometry {
+): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   const step = (Math.PI * 2) / teeth;
 
@@ -130,7 +187,6 @@ function createGearGeometry(
   }
   shape.closePath();
 
-  // Hollowed spokes cutout windows
   const innerRimR = rootR * 0.8;
   if (spokes > 0 && innerRimR - hubR > 0.08) {
     const sector = (Math.PI * 2) / spokes;
@@ -150,32 +206,25 @@ function createGearGeometry(
     }
   }
 
-  // Center arbor hole
   const centerHole = new THREE.Path();
   centerHole.absarc(0, 0, Math.min(hubR * 0.45, 0.06), 0, Math.PI * 2, true);
   shape.holes.push(centerHole);
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: thickness,
-    bevelEnabled: true,
-    bevelThickness: thickness * 0.14,
-    bevelSize: 0.008,
-    bevelSegments: 2,
-    curveSegments: 12,
+    bevelEnabled: false,
+    curveSegments: 4,
   });
   geo.translate(0, 0, -thickness / 2);
-  return geo;
+  return normalizePlanarBoxUVs(geo, 0.65);
 }
 
-/**
- * Generates an octagonal/tonneau sculpted ring geometry (used for bezel & case mid-body).
- */
 function createOctagonalRingGeometry(
   outerR: number,
   innerR: number,
   depth: number,
   bevelSize = 0.045,
-): THREE.ExtrudeGeometry {
+): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   const sides = 8;
   for (let i = 0; i < sides; i += 1) {
@@ -196,22 +245,19 @@ function createOctagonalRingGeometry(
     bevelEnabled: true,
     bevelThickness: bevelSize,
     bevelSize,
-    bevelSegments: 3,
-    curveSegments: 48,
+    bevelSegments: 2,
+    curveSegments: 28,
   });
   geo.translate(0, 0, -depth / 2);
-  return geo;
+  return normalizePlanarBoxUVs(geo, 0.5);
 }
 
-/**
- * Generates a tapered skeletonized Dauphine watch hand.
- */
 function createWatchHandGeometry(
   length: number,
   tail: number,
   width: number,
   thickness: number,
-): THREE.ExtrudeGeometry {
+): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, length);
   shape.lineTo(width, length * 0.18);
@@ -228,12 +274,9 @@ function createWatchHandGeometry(
     bevelSegments: 1,
   });
   geo.translate(0, 0, -thickness / 2);
-  return geo;
+  return normalizePlanarBoxUVs(geo, 0.7);
 }
 
-/**
- * Generates a 3D Archimedean spiral Breguet hairspring tube geometry.
- */
 function createBreguetHairspringGeometry(
   turns = 4.5,
   minR = 0.06,
@@ -241,21 +284,18 @@ function createBreguetHairspringGeometry(
   tubeR = 0.0075,
 ): THREE.TubeGeometry {
   const pts: THREE.Vector3[] = [];
-  const steps = 110;
+  const steps = 64;
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
     const a = t * turns * Math.PI * 2;
     const r = minR + (maxR - minR) * t;
-    const z = t > 0.88 ? (t - 0.88) * 0.14 : 0; // Breguet terminal overcoil lift
+    const z = t > 0.88 ? (t - 0.88) * 0.14 : 0;
     pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, z));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, 120, tubeR, 6, false);
+  return new THREE.TubeGeometry(curve, 64, tubeR, 5, false);
 }
 
-/**
- * Creates a flat 3D metallic spiral Nivaflex mainspring coil seated inside the open-worked barrel.
- */
 function createMainspringSpiralGeometry(
   turns = 6.2,
   minR = 0.1,
@@ -263,7 +303,7 @@ function createMainspringSpiralGeometry(
   tubeR = 0.013,
 ): THREE.TubeGeometry {
   const pts: THREE.Vector3[] = [];
-  const steps = 140;
+  const steps = 72;
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
     const a = t * turns * Math.PI * 2;
@@ -271,31 +311,46 @@ function createMainspringSpiralGeometry(
     pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, 140, tubeR, 6, false);
+  return new THREE.TubeGeometry(curve, 72, tubeR, 5, false);
 }
 
-/**
- * Creates domed sapphire lens geometry (convex profile facing +Z).
- */
-function createSapphireDomeGeometry(radius: number, domeHeight: number): THREE.LatheGeometry {
+function createSapphireDomeGeometry(radius: number, domeHeight: number): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [];
-  const segs = 24;
+  const segs = 14;
   for (let i = 0; i <= segs; i += 1) {
     const t = i / segs;
     const r = t * radius;
     const y = Math.cos(t * Math.PI * 0.5) * domeHeight;
     pts.push(new THREE.Vector2(r, y));
   }
-  const geo = new THREE.LatheGeometry(pts, 64);
+  const geo = new THREE.LatheGeometry(pts, 36);
   geo.rotateX(Math.PI / 2);
-  return geo;
+  return normalizePlanarBoxUVs(geo, 0.5);
 }
+
+function countGeometryTris(geo: THREE.BufferGeometry): number {
+  const idx = geo.getIndex();
+  if (idx) return Math.floor(idx.count / 3);
+  const pos = geo.getAttribute('position');
+  return pos ? Math.floor(pos.count / 3) : 0;
+}
+
+const PBR_TEXTURE_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'bumpMap',
+  'emissiveMap',
+  'aoMap',
+] as const;
 
 export function TourbillonStage3D({
   config,
   cameraPreset,
   explodeProgress,
   lumeNight,
+  daylightSalon = false,
   timeWarp,
   powerReserveHours,
   chronoElapsedMs,
@@ -313,6 +368,10 @@ export function TourbillonStage3D({
   mainspringCoilTightness = 0.85,
   movementPaused = false,
   resetSignal = 0,
+  zoomScale = 1.0,
+  onZoomScaleChange,
+  fpsTextRef,
+  postRenderHookRef,
   onDirectCrownWind,
   onDirectPusherTop,
   onDirectPusherBottom,
@@ -321,17 +380,16 @@ export function TourbillonStage3D({
   onCanvasReady,
   onTourbillonAnchorUpdate,
   onGravityTiltChange,
-  onFpsTelemetry,
 }: TourbillonStage3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
 
-  // Live animation refs to avoid tearing down WebGL on prop updates
   const livePropsRef = useRef({
     config,
     cameraPreset,
     explodeProgress,
     lumeNight,
+    daylightSalon,
     timeWarp,
     powerReserveHours,
     chronoElapsedMs,
@@ -345,6 +403,9 @@ export function TourbillonStage3D({
     isMagnetized,
     mainspringCoilTightness,
     movementPaused,
+    zoomScale,
+    onZoomScaleChange,
+    postRenderHookRef,
     onDirectCrownWind,
     onDirectPusherTop,
     onDirectPusherBottom,
@@ -353,13 +414,13 @@ export function TourbillonStage3D({
     onCanvasReady,
     onTourbillonAnchorUpdate,
     onGravityTiltChange,
-    onFpsTelemetry,
   });
   livePropsRef.current = {
     config,
     cameraPreset,
     explodeProgress,
     lumeNight,
+    daylightSalon,
     timeWarp,
     powerReserveHours,
     chronoElapsedMs,
@@ -373,6 +434,9 @@ export function TourbillonStage3D({
     isMagnetized,
     mainspringCoilTightness,
     movementPaused,
+    zoomScale,
+    onZoomScaleChange,
+    postRenderHookRef,
     onDirectCrownWind,
     onDirectPusherTop,
     onDirectPusherBottom,
@@ -381,7 +445,6 @@ export function TourbillonStage3D({
     onCanvasReady,
     onTourbillonAnchorUpdate,
     onGravityTiltChange,
-    onFpsTelemetry,
   };
 
   const reducedMotionRef = useRef(false);
@@ -391,7 +454,6 @@ export function TourbillonStage3D({
     });
   }, []);
 
-  // Tactile mechanical pulse animation states
   const pulseStateRef = useRef({
     windVelocity: 0,
     windingBoostRad: 0,
@@ -400,14 +462,12 @@ export function TourbillonStage3D({
     columnWheelStep: 0,
   });
 
-  // Trigger physical winding impulse when user clicks Wind Crown
   useEffect(() => {
     if (windPulseCount > 0) {
       pulseStateRef.current.windVelocity = 11.5;
     }
   }, [windPulseCount]);
 
-  // Trigger upper chronograph pusher depression + column-wheel rotation
   useEffect(() => {
     if (pusherTopPulseCount > 0) {
       pulseStateRef.current.topPusherDepress = 1.0;
@@ -415,63 +475,111 @@ export function TourbillonStage3D({
     }
   }, [pusherTopPulseCount]);
 
-  // Trigger lower chronograph pusher depression
   useEffect(() => {
     if (pusherBottomPulseCount > 0) {
       pulseStateRef.current.bottomPusherDepress = 1.0;
     }
   }, [pusherBottomPulseCount]);
 
-  // Dynamic material & scene update hooks stored in ref
   const sceneUpdaterRef = useRef<{
-    applyAppearance: (cfg: WatchConfiguration, isLume: boolean, currentTheme: ThemeMode) => void;
+    applyAppearance: (
+      cfg: WatchConfiguration,
+      isLume: boolean,
+      isDaylight: boolean,
+      currentTheme: ThemeMode,
+    ) => void;
     setCameraGoal: (preset: CameraPresetId, isMagnetLab?: boolean) => void;
+    setPausedState: (paused: boolean) => void;
+    invalidateShadows: () => void;
   } | null>(null);
 
   useEffect(() => {
-    sceneUpdaterRef.current?.applyAppearance(config, lumeNight, theme);
-  }, [config, lumeNight, theme]);
+    sceneUpdaterRef.current?.applyAppearance(config, lumeNight, daylightSalon, theme);
+  }, [config, lumeNight, daylightSalon, theme]);
 
   useEffect(() => {
     sceneUpdaterRef.current?.setCameraGoal(cameraPreset, magnetLabActive);
   }, [cameraPreset, magnetLabActive, resetSignal]);
 
   useEffect(() => {
+    sceneUpdaterRef.current?.setPausedState(movementPaused);
+  }, [movementPaused]);
+
+  useEffect(() => {
+    sceneUpdaterRef.current?.invalidateShadows();
+  }, [explodeProgress]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    // Rule 10: preserveDrawingBuffer MUST be false to avoid SwiftShader compositor stalls!
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        alpha: true,
+        alpha: false,
         powerPreference: 'high-performance',
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
       });
     } catch {
       setWebglError(true);
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth || 800, container.clientHeight || 600);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    const gl = renderer.getContext();
+    const isSoftware = detectIsSoftwareGpu(gl);
+    const renderTier: RenderTier = isSoftware ? 'balanced-swiftshader' : 'high-gpu';
+    const gl2 =
+      typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
+        ? gl
+        : null;
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.16;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = isSoftware ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = !isSoftware;
+    renderer.shadowMap.needsUpdate = true;
+
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
     container.replaceChildren(renderer.domElement);
     livePropsRef.current.onCanvasReady?.(renderer.domElement);
+
+    // Wave 14 ClientPerfTelemetryGuard (skipFirstN: 5, direct DOM textContent mutation, 0 rAF setState)
+    const telemetryGuard = new ClientPerfTelemetryGuard({
+      skipFirstN: 5,
+      windowSize: 16,
+      domUpdateStride: 1,
+      tierLabel: isSoftware ? 'SW' : 'GPU',
+    });
+    if (fpsTextRef?.current) {
+      telemetryGuard.bindElement(fpsTextRef.current);
+    }
 
     const scene = new THREE.Scene();
     const envMap = buildWatchAtelierEnvironment(renderer);
     scene.environment = envMap;
 
-    // 3D Sculpted Neodymium Horseshoe Magnet Assembly (visible in Magnet Lab mode)
+    // 1. Custom GLSL #1: Radial Geneva Salon Cove Dome Backdrop (0 flat void!)
+    const coveDome = createGenevaSalonCoveDome();
+    scene.add(coveDome.mesh);
+
+    // 2. Sculpted Geneva Master-Watchmaker Walnut & Racing-Emerald Calfskin Cushion Bench
+    //    (also mounts Custom GLSL #4 MagneticFieldFluxGLSL on left Gauss reference dock!)
+    const benchAssembly = createGenevaWatchmakerBenchAssembly();
+    scene.add(benchAssembly.group);
+
+    // 3. Sculpted 3D Neodymium Horseshoe Magnet Assembly (visible in Magnet Lab mode)
     const magnetAssembly = createHorseshoeMagnetAssembly();
     scene.add(magnetAssembly.group);
 
     const camera = new THREE.PerspectiveCamera(
       34,
-      (container.clientWidth || 800) / (container.clientHeight || 600),
+      (container.clientWidth || 960) / (container.clientHeight || 600),
       0.1,
       100,
     );
@@ -479,52 +587,64 @@ export function TourbillonStage3D({
     camera.position.set(...initialCam.pos);
     camera.lookAt(...initialCam.look);
 
-    // Studio Atelier Lighting Rig
-    const ambientLight = new THREE.AmbientLight(0xfff5e6, 0.42);
-    scene.add(ambientLight);
+    // Studio Atelier Lighting Rig — ZERO PointLights (Rule 10), Real PCFShadowMap DirectionalLight
+    const hemiLight = new THREE.HemisphereLight(0xfff6e5, 0x1e2f26, 0.72);
+    scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff2dc, 2.2);
-    keyLight.position.set(4.5, 5.5, 6.5);
+    const keyLight = new THREE.DirectionalLight(0xfff3de, 2.35);
+    keyLight.position.set(4.2, 6.4, 5.8);
+    keyLight.castShadow = true;
+    const shadowSize = isSoftware ? 512 : 2048;
+    keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    keyLight.shadow.camera.near = 1.0;
+    keyLight.shadow.camera.far = 18.0;
+    keyLight.shadow.camera.left = -5.5;
+    keyLight.shadow.camera.right = 5.5;
+    keyLight.shadow.camera.top = 4.6;
+    keyLight.shadow.camera.bottom = -4.6;
+    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcfe4ff, 1.15);
-    fillLight.position.set(-5.5, 2.5, 4.5);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 1.12);
+    fillLight.position.set(-5.2, 3.1, 4.4);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffcf96, 1.45);
-    rimLight.position.set(2.5, -4.5, -5.5);
+    const rimLight = new THREE.DirectionalLight(0xffd29d, 1.38);
+    rimLight.position.set(2.2, 2.4, -5.8);
     scene.add(rimLight);
 
-    const tourbillonSpot = new THREE.PointLight(0xffeed8, 1.3, 8);
-    tourbillonSpot.position.set(0.4, -1.1, 2.4);
-    scene.add(tourbillonSpot);
+    let isMountedReady = false;
+    const invalidateShadows = () => {
+      renderer.shadowMap.needsUpdate = true;
+      if (isMountedReady) {
+        telemetryGuard.skipNextFrames(1);
+      }
+    };
 
-    const lumeGlowLight = new THREE.PointLight(0x22f5d8, 0, 7);
-    lumeGlowLight.position.set(0, 0, 2.2);
-    scene.add(lumeGlowLight);
-
-    // Procedural Textures
+    // Procedural PBR Textures
     const genevaTex = createCotesDeGeneveTexture();
     const forgedCarbonTex = createForgedCarbonTexture();
     const leatherBumpTex = createLeatherGrainTexture();
 
-    // Shared PBR Materials (dynamically updated when user selects Case Metal / Dial / Strap / Lume)
-    const caseMetalMat = new THREE.MeshPhysicalMaterial({
+    // Custom GLSL #2, #3, #5
+    const cotesShader = createCotesDeGeneveGuillocheMaterial();
+    const sapphireShader = createSapphireCrystalARMaterial();
+    const lumeShader = createSuperLumiNovaNightMaterial();
+
+    // Fast PBR Standard Materials (avoiding SwiftShader clearcoat stalls)
+    const caseMetalMat = new THREE.MeshStandardMaterial({
       color: 0xd9a17a,
-      metalness: 0.95,
-      roughness: 0.2,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.4,
+      metalness: 0.85,
+      roughness: 0.21,
+      envMapIntensity: 2.05,
     });
 
-    const bezelMetalMat = new THREE.MeshPhysicalMaterial({
+    const bezelMetalMat = new THREE.MeshStandardMaterial({
       color: 0xe2ae88,
-      metalness: 0.95,
-      roughness: 0.18,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.5,
+      metalness: 0.87,
+      roughness: 0.16,
+      envMapIntensity: 2.25,
     });
 
     const titaniumScrewMat = new THREE.MeshStandardMaterial({
@@ -533,24 +653,18 @@ export function TourbillonStage3D({
       roughness: 0.22,
     });
 
-    const bluedScrewMat = new THREE.MeshPhysicalMaterial({
+    const bluedScrewMat = new THREE.MeshStandardMaterial({
       color: 0x2563eb,
       metalness: 0.88,
       roughness: 0.16,
-      clearcoat: 0.7,
-    });
-
-    const bridgeMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4252,
-      map: genevaTex,
-      metalness: 0.82,
-      roughness: 0.3,
+      envMapIntensity: 1.4,
     });
 
     const plateMat = new THREE.MeshStandardMaterial({
       color: 0x161922,
+      map: genevaTex,
       metalness: 0.72,
-      roughness: 0.42,
+      roughness: 0.38,
     });
 
     const brassGearMat = new THREE.MeshStandardMaterial({
@@ -565,28 +679,18 @@ export function TourbillonStage3D({
       roughness: 0.18,
     });
 
-    const rubyJewelMat = new THREE.MeshPhysicalMaterial({
+    const rubyJewelMat = new THREE.MeshStandardMaterial({
       color: 0xe11d48,
       emissive: 0xbe123c,
-      emissiveIntensity: 0.42,
-      metalness: 0.1,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      emissiveIntensity: 0.45,
+      metalness: 0.18,
+      roughness: 0.1,
     });
 
     const dialAccentMat = new THREE.MeshStandardMaterial({
       color: 0xd4a373,
       metalness: 0.92,
       roughness: 0.18,
-    });
-
-    const lumeMat = new THREE.MeshStandardMaterial({
-      color: 0xe2f9ff,
-      emissive: 0x22d3ee,
-      emissiveIntensity: 0.12,
-      roughness: 0.35,
-      metalness: 0.1,
     });
 
     const chronoHandMat = new THREE.MeshStandardMaterial({
@@ -597,24 +701,11 @@ export function TourbillonStage3D({
       roughness: 0.22,
     });
 
-    const sapphireMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe8f4ff,
-      transparent: true,
-      opacity: 0.15,
-      roughness: 0.03,
-      metalness: 0.05,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      reflectivity: 0.98,
-      depthWrite: false,
-      envMapIntensity: 1.7,
-    });
-
     const strapMainMat = new THREE.MeshStandardMaterial({
       color: 0x1c1816,
       bumpMap: leatherBumpTex,
-      bumpScale: 0.035,
-      roughness: 0.72,
+      bumpScale: 0.03,
+      roughness: 0.7,
       metalness: 0.08,
     });
 
@@ -631,11 +722,9 @@ export function TourbillonStage3D({
       side: THREE.DoubleSide,
     });
 
-    // Root Watch Group (allows smooth orbit drag)
     const watchRoot = new THREE.Group();
     scene.add(watchRoot);
 
-    // 7 Exploded Layers
     const layer0Case = new THREE.Group();
     const layer1GearTrain = new THREE.Group();
     const layer2Tourbillon = new THREE.Group();
@@ -654,148 +743,154 @@ export function TourbillonStage3D({
       layer6Sapphire,
     );
 
-    // Subtle exploded alignment wireframe guide rings
-    const guideRingGeo = new THREE.RingGeometry(1.76, 1.785, 64);
-    const guideRings: THREE.Mesh[] = [];
-    for (let i = 0; i < 4; i += 1) {
-      const rMesh = new THREE.Mesh(guideRingGeo, guideRingMat);
-      watchRoot.add(rMesh);
-      guideRings.push(rMesh);
-    }
+    const dummy = new THREE.Object3D();
 
-    // ============================================================
+    // 4 Exploded Alignment Guide Rings batched into 1 InstancedMesh (1 draw call!)
+    const guideRingGeo = new THREE.RingGeometry(1.76, 1.785, 48);
+    const guideRingsInstanced = new THREE.InstancedMesh(guideRingGeo, guideRingMat, 4);
+    guideRingsInstanced.userData.isTransparentOverlay = true;
+    watchRoot.add(guideRingsInstanced);
+
+    // ========================================================================
     // LAYER 0: CASE MID-BODY, LUGS, FLUTED CROWN, PUSHERS, CASEBACK & STRAPS
-    // ============================================================
+    // ========================================================================
     const caseBodyGeo = createOctagonalRingGeometry(2.04, 1.56, 0.44, 0.06);
-    const caseBodyMesh = new THREE.Mesh(caseBodyGeo, caseMetalMat);
-    caseBodyMesh.position.z = -0.05;
-    layer0Case.add(caseBodyMesh);
+    caseBodyGeo.translate(0, 0, -0.05);
 
-    // Inner dark case wall liner
     const caseLiner = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.57, 1.57, 0.48, 48, 1, true),
+      new THREE.CylinderGeometry(1.57, 1.57, 0.48, 40, 1, true),
       plateMat,
     );
     caseLiner.rotation.x = Math.PI / 2;
     caseLiner.position.z = -0.04;
+    caseLiner.userData.isHero = true;
     layer0Case.add(caseLiner);
 
-    // 4 Sculpted Integrated Lugs
+    // 4 Sculpted Integrated Lugs merged into 1 BufferGeometry (1 draw call!)
     const lugShape = new THREE.Shape();
     lugShape.moveTo(-0.24, 0);
     lugShape.lineTo(0.24, 0);
     lugShape.lineTo(0.17, 0.68);
     lugShape.lineTo(-0.17, 0.68);
     lugShape.closePath();
-    const lugGeo = new THREE.ExtrudeGeometry(lugShape, {
+    const baseLugGeo = new THREE.ExtrudeGeometry(lugShape, {
       depth: 0.32,
       bevelEnabled: true,
       bevelThickness: 0.035,
       bevelSize: 0.03,
       bevelSegments: 2,
     });
-    lugGeo.translate(0, 0, -0.16);
-
+    baseLugGeo.translate(0, 0, -0.16);
     const lugPositions: Array<[number, number, number]> = [
       [-1.12, 1.72, 0.08],
       [1.12, 1.72, -0.08],
       [-1.12, -1.72, Math.PI - 0.08],
       [1.12, -1.72, Math.PI + 0.08],
     ];
-    lugPositions.forEach(([lx, ly, rotZ]) => {
-      const lug = new THREE.Mesh(lugGeo, caseMetalMat);
-      lug.position.set(lx, ly, -0.12);
-      lug.rotation.z = rotZ;
-      lug.rotation.x = ly > 0 ? 0.18 : -0.18;
-      layer0Case.add(lug);
+    const lugGeos = lugPositions.map(([lx, ly, rotZ]) => {
+      const g = baseLugGeo.clone();
+      const m4 = new THREE.Matrix4();
+      const euler = new THREE.Euler(ly > 0 ? 0.18 : -0.18, 0, rotZ, 'XYZ');
+      m4.compose(new THREE.Vector3(lx, ly, -0.12), new THREE.Quaternion().setFromEuler(euler), new THREE.Vector3(1, 1, 1));
+      g.applyMatrix4(m4);
+      return g;
     });
+    baseLugGeo.dispose();
+    const mergedLugsGeo = mergeCompatibleGeometries(lugGeos);
 
-    // Fluted Winding Crown at 3 o'clock (+X)
+    // Fluted Winding Crown at 3H (+X) with 18 radial flutes batched into 1 InstancedMesh!
     const crownGroup = new THREE.Group();
     crownGroup.position.set(2.12, 0, -0.02);
     layer0Case.add(crownGroup);
 
     const crownTube = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.24, 24),
+      new THREE.CylinderGeometry(0.13, 0.13, 0.24, 20),
       titaniumScrewMat,
     );
     crownTube.rotation.z = Math.PI / 2;
     crownGroup.add(crownTube);
 
     const crownBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.29, 0.27, 0.24, 24),
+      new THREE.CylinderGeometry(0.29, 0.27, 0.24, 20),
       caseMetalMat,
     );
     crownBody.rotation.z = Math.PI / 2;
     crownBody.position.x = 0.14;
+    crownBody.castShadow = true;
     crownGroup.add(crownBody);
 
-    // 18 radial crown flutes
     const fluteGeo = new THREE.BoxGeometry(0.22, 0.035, 0.045);
+    const flutesInstanced = new THREE.InstancedMesh(fluteGeo, bezelMetalMat, 18);
     for (let i = 0; i < 18; i += 1) {
       const a = (i * Math.PI * 2) / 18;
-      const flute = new THREE.Mesh(fluteGeo, bezelMetalMat);
-      flute.position.set(0.14, Math.cos(a) * 0.285, Math.sin(a) * 0.285);
-      flute.rotation.x = a;
-      crownGroup.add(flute);
+      dummy.position.set(0.14, Math.cos(a) * 0.285, Math.sin(a) * 0.285);
+      dummy.rotation.set(a, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      flutesInstanced.setMatrixAt(i, dummy.matrix);
     }
+    flutesInstanced.instanceMatrix.needsUpdate = true;
+    crownGroup.add(flutesInstanced);
 
     const crownRubyCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.13, 0.04, 20),
+      new THREE.CylinderGeometry(0.11, 0.13, 0.04, 18),
       rubyJewelMat,
     );
     crownRubyCap.rotation.z = Math.PI / 2;
     crownRubyCap.position.x = 0.27;
     crownGroup.add(crownRubyCap);
 
-    // Subtle pulsing champagne-gold raycast halo + hit sphere on 3H Fluted Crown
     const crownHaloMat = new THREE.MeshBasicMaterial({
       color: 0xe8c97e,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.38,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const crownHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.016, 10, 36),
+      new THREE.TorusGeometry(0.36, 0.016, 8, 28),
       crownHaloMat,
     );
     crownHalo.rotation.y = Math.PI / 2;
     crownHalo.position.x = 0.16;
+    crownHalo.userData.isTransparentOverlay = true;
     crownGroup.add(crownHalo);
 
     const crownHitMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.45, 14, 14),
+      new THREE.SphereGeometry(0.45, 10, 10),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     crownHitMesh.position.x = 0.16;
     crownHitMesh.userData.interactiveId = 'crown';
     crownGroup.add(crownHitMesh);
 
-    // Crown Guards
-    const guardGeo = new THREE.BoxGeometry(0.28, 0.18, 0.26);
-    const topGuard = new THREE.Mesh(guardGeo, caseMetalMat);
-    topGuard.position.set(1.98, 0.34, -0.02);
-    topGuard.rotation.z = -0.22;
-    const botGuard = new THREE.Mesh(guardGeo, caseMetalMat);
-    botGuard.position.set(1.98, -0.34, -0.02);
-    botGuard.rotation.z = 0.22;
-    layer0Case.add(topGuard, botGuard);
+    const gTop = new THREE.BoxGeometry(0.28, 0.18, 0.26);
+    gTop.rotateZ(-0.22);
+    gTop.translate(1.98, 0.34, -0.02);
+    const gBot = new THREE.BoxGeometry(0.28, 0.18, 0.26);
+    gBot.rotateZ(0.22);
+    gBot.translate(1.98, -0.34, -0.02);
+    const caseChassisGeo = mergeCompatibleGeometries([caseBodyGeo, mergedLugsGeo, gTop, gBot], 0.5);
+    const caseBodyMesh = new THREE.Mesh(caseChassisGeo, caseMetalMat);
+    caseBodyMesh.castShadow = true;
+    caseBodyMesh.receiveShadow = true;
+    caseBodyMesh.userData.isHero = true;
+    layer0Case.add(caseBodyMesh);
 
-    // Twin Chronograph Pushers (2 o'clock & 4 o'clock) with raycast gold halos
+    // Twin Chronograph Pushers (2H & 4H)
     const pusherHitMeshes: THREE.Mesh[] = [];
     const pusherHaloMats: Record<'pusher-top' | 'pusher-bottom', THREE.MeshBasicMaterial> = {
       'pusher-top': new THREE.MeshBasicMaterial({
         color: 0xe8c97e,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.36,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
       'pusher-bottom': new THREE.MeshBasicMaterial({
         color: 0xe8c97e,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.36,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -808,7 +903,7 @@ export function TourbillonStage3D({
       const holder = new THREE.Group();
       holder.rotation.z = angleRad;
       const collar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.125, 0.18, 18),
+        new THREE.CylinderGeometry(0.11, 0.125, 0.18, 16),
         titaniumScrewMat,
       );
       collar.rotation.z = Math.PI / 2;
@@ -817,7 +912,7 @@ export function TourbillonStage3D({
 
       const piston = new THREE.Group();
       const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.145, 0.13, 0.16, 20),
+        new THREE.CylinderGeometry(0.145, 0.13, 0.16, 16),
         caseMetalMat,
       );
       cap.rotation.z = Math.PI / 2;
@@ -825,7 +920,7 @@ export function TourbillonStage3D({
       piston.add(cap);
 
       const accentBand = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.149, 0.149, 0.032, 20),
+        new THREE.CylinderGeometry(0.149, 0.149, 0.032, 16),
         angleRad > 0 ? rubyJewelMat : bluedScrewMat,
       );
       accentBand.rotation.z = Math.PI / 2;
@@ -833,15 +928,16 @@ export function TourbillonStage3D({
       piston.add(accentBand);
 
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.215, 0.014, 10, 32),
+        new THREE.TorusGeometry(0.215, 0.014, 8, 24),
         pusherHaloMats[interactiveId],
       );
       halo.rotation.y = Math.PI / 2;
       halo.position.set(2.17, 0, -0.02);
+      halo.userData.isTransparentOverlay = true;
       piston.add(halo);
 
       const hitSphere = new THREE.Mesh(
-        new THREE.SphereGeometry(0.34, 12, 12),
+        new THREE.SphereGeometry(0.34, 10, 10),
         new THREE.MeshBasicMaterial({ visible: false }),
       );
       hitSphere.position.set(2.14, 0, -0.02);
@@ -853,10 +949,10 @@ export function TourbillonStage3D({
       layer0Case.add(holder);
       return piston;
     };
-    const topPusherPiston = createPusher(0.5, 'pusher-top'); // 2 o'clock (Start / Stop)
-    const bottomPusherPiston = createPusher(-0.5, 'pusher-bottom'); // 4 o'clock (Flyback Reset)
+    const topPusherPiston = createPusher(0.5, 'pusher-top');
+    const bottomPusherPiston = createPusher(-0.5, 'pusher-bottom');
 
-    // Exhibition Caseback (with dynamic CanvasTexture showing Engraving + Serial!)
+    // Exhibition Caseback + Rear Sapphire Crystal
     let casebackTexture: THREE.CanvasTexture | null = null;
     const casebackMat = new THREE.MeshStandardMaterial({
       transparent: true,
@@ -865,100 +961,87 @@ export function TourbillonStage3D({
       roughness: 0.28,
       side: THREE.DoubleSide,
     });
-    const casebackRingMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(1.94, 64),
-      casebackMat,
-    );
+    const casebackRingMesh = new THREE.Mesh(new THREE.CircleGeometry(1.94, 48), casebackMat);
     casebackRingMesh.position.z = -0.31;
-    casebackRingMesh.rotation.y = Math.PI; // Faces -Z (correctly readable in Exhibition Back camera!)
+    casebackRingMesh.rotation.y = Math.PI;
     layer0Case.add(casebackRingMesh);
 
-    // Exhibition rear sapphire window
     const rearCrystal = new THREE.Mesh(
-      new THREE.CircleGeometry(1.26, 48),
-      sapphireMat,
+      new THREE.CircleGeometry(1.26, 40),
+      sapphireShader.material,
     );
     rearCrystal.position.z = -0.3;
     rearCrystal.rotation.y = Math.PI;
+    rearCrystal.userData.isTransparentOverlay = true;
     layer0Case.add(rearCrystal);
 
-    // Articulated Curved Strap / Bracelet Assembly (Top + Bottom)
-    const strapGroup = new THREE.Group();
-    layer0Case.add(strapGroup);
+    // Articulated Strap Wrapping Snugly Around the Racing-Emerald Calfskin Cushion!
+    // Batched into 3 InstancedMeshes (`16` pads, `32` stitches, `16` bracelet mid-links = 3 draw calls total!)
+    const padBaseGeo = normalizePlanarBoxUVs(new THREE.BoxGeometry(1, 0.34, 0.13), 0.6);
+    const stitchBaseGeo = new THREE.BoxGeometry(0.055, 0.24, 0.148);
+    const midLinkBaseGeo = normalizePlanarBoxUVs(new THREE.BoxGeometry(1, 0.29, 0.152), 0.6);
 
-    const strapSegmentRefs: THREE.Mesh[] = [];
-    const strapStitchRefs: THREE.Mesh[] = [];
-    const braceletMidLinkRefs: THREE.Mesh[] = [];
+    const strapPadsInstanced = new THREE.InstancedMesh(padBaseGeo, strapMainMat, 16);
+    strapPadsInstanced.receiveShadow = true;
+    const strapStitchesInstanced = new THREE.InstancedMesh(stitchBaseGeo, strapStitchMat, 32);
+    const braceletMidLinksInstanced = new THREE.InstancedMesh(midLinkBaseGeo, bezelMetalMat, 16);
 
-    const buildCurvedStrapHalf = (dirY: 1 | -1) => {
+    let padIdx = 0;
+    let stitchIdx = 0;
+    ([-1, 1] as const).forEach((dirY) => {
       const links = 8;
       for (let i = 0; i < links; i += 1) {
         const t = i / (links - 1);
-        const segW = 1.88 - t * 0.34;
-        const segH = 0.34;
-        const segD = 0.14 - t * 0.025;
+        const segW = 1.86 - t * 0.36;
+        const psi = 0.94 + t * 1.88; // wraps from lug (psi=0.94) over top/bottom (1.57) around pillow back (2.82)
+        const yPos = dirY * 2.08 * Math.sin(psi);
+        const zPos = -1.16 + 0.96 * Math.cos(psi);
+        const rotX = -dirY * psi;
 
-        // Graceful wrist wrap curve receding along -Z
-        const angle = t * 1.05;
-        const yPos = dirY * (1.96 + Math.sin(angle) * 2.25);
-        const zPos = -0.18 - (1 - Math.cos(angle)) * 2.15;
+        dummy.position.set(0, yPos, zPos);
+        dummy.rotation.set(rotX, 0, 0);
+        dummy.scale.set(segW, 1, 1 - t * 0.15);
+        dummy.updateMatrix();
+        strapPadsInstanced.setMatrixAt(padIdx, dummy.matrix);
 
-        const linkGroup = new THREE.Group();
-        linkGroup.position.set(0, yPos, zPos);
-        linkGroup.rotation.x = dirY * angle;
+        dummy.scale.set(segW * 0.42, 1, 1 - t * 0.15);
+        dummy.updateMatrix();
+        braceletMidLinksInstanced.setMatrixAt(padIdx, dummy.matrix);
+        padIdx += 1;
 
-        const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(segW, segH, segD),
-          strapMainMat,
-        );
-        linkGroup.add(pad);
-        strapSegmentRefs.push(pad);
-
-        // Side contrast stitching / racing ribs
-        const stitchL = new THREE.Mesh(
-          new THREE.BoxGeometry(0.055, segH * 0.72, segD + 0.015),
-          strapStitchMat,
-        );
-        stitchL.position.x = -segW * 0.42;
-        const stitchR = new THREE.Mesh(
-          new THREE.BoxGeometry(0.055, segH * 0.72, segD + 0.015),
-          strapStitchMat,
-        );
-        stitchR.position.x = segW * 0.42;
-        linkGroup.add(stitchL, stitchR);
-        strapStitchRefs.push(stitchL, stitchR);
-
-        // Center polished H-link inlay (shown prominently for Brushed Titanium Bracelet)
-        const midLink = new THREE.Mesh(
-          new THREE.BoxGeometry(segW * 0.42, segH * 0.85, segD + 0.02),
-          bezelMetalMat,
-        );
-        linkGroup.add(midLink);
-        braceletMidLinkRefs.push(midLink);
-
-        strapGroup.add(linkGroup);
+        [-segW * 0.42, segW * 0.42].forEach((sx) => {
+          dummy.position.set(sx, yPos, zPos);
+          dummy.rotation.set(rotX, 0, 0);
+          dummy.scale.set(1, 1, 1 - t * 0.15);
+          dummy.updateMatrix();
+          strapStitchesInstanced.setMatrixAt(stitchIdx++, dummy.matrix);
+        });
       }
-    };
-    buildCurvedStrapHalf(1);
-    buildCurvedStrapHalf(-1);
+    });
+    strapPadsInstanced.instanceMatrix.needsUpdate = true;
+    strapStitchesInstanced.instanceMatrix.needsUpdate = true;
+    braceletMidLinksInstanced.instanceMatrix.needsUpdate = true;
+    layer0Case.add(strapPadsInstanced, strapStitchesInstanced, braceletMidLinksInstanced);
 
-    // ============================================================
-    // LAYER 1: MAINPLATE, CÔTES DE GENÈVE BRIDGES & MESHED GEAR TRAIN
-    // ============================================================
-    // Openworked perimeter mainplate ring (keeps 6 o'clock tourbillon 100% open!)
+    // Rear Deployant Clasp uniting both strap ends behind the cushion
+    const claspMesh = new THREE.Mesh(
+      normalizePlanarBoxUVs(new THREE.BoxGeometry(1.52, 0.56, 0.15), 0.6),
+      caseMetalMat,
+    );
+    claspMesh.position.set(0, 0, -2.14);
+    layer0Case.add(claspMesh);
+
+    // ========================================================================
+    // LAYER 1: MAINPLATE, CÔTES DE GENÈVE GLSL BRIDGES & MESHED GEAR TRAIN
+    // ========================================================================
     const mainplateShape = new THREE.Shape();
     mainplateShape.absarc(0, 0, 1.54, 0, Math.PI * 2, false);
-
-    // Large circular tourbillon aperture at 6 o'clock
     const tourbHole = new THREE.Path();
     tourbHole.absarc(0, -0.78, 0.56, 0, Math.PI * 2, true);
     mainplateShape.holes.push(tourbHole);
-
-    // Skeleton weight-relief apertures left & right
     const leftWindow = new THREE.Path();
     leftWindow.absarc(-0.76, 0.22, 0.36, 0, Math.PI * 2, true);
     mainplateShape.holes.push(leftWindow);
-
     const rightWindow = new THREE.Path();
     rightWindow.absarc(0.76, 0.22, 0.36, 0, Math.PI * 2, true);
     mainplateShape.holes.push(rightWindow);
@@ -968,21 +1051,24 @@ export function TourbillonStage3D({
       bevelEnabled: true,
       bevelThickness: 0.012,
       bevelSize: 0.012,
-      bevelSegments: 2,
-      curveSegments: 40,
+      bevelSegments: 1,
+      curveSegments: 32,
     });
     mainplateGeo.translate(0, 0, -0.15);
-    const mainplateMesh = new THREE.Mesh(mainplateGeo, plateMat);
+    const barrelDrumGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.032, 28);
+    barrelDrumGeo.rotateX(Math.PI / 2);
+    barrelDrumGeo.translate(0, 0.72, -0.105);
+    const mainplateMesh = new THREE.Mesh(mergeCompatibleGeometries([mainplateGeo, barrelDrumGeo], 0.6), plateMat);
+    mainplateMesh.userData.isHero = true;
     layer1GearTrain.add(mainplateMesh);
 
-    // Sculpted Côtes de Genève Upper Barrel Bridge (upper half arc)
+    // Sculpted Côtes de Genève Bridges merged & shaded by CotesDeGeneveGuillocheGLSL!
     const upperBridgeShape = new THREE.Shape();
     upperBridgeShape.moveTo(-1.32, 0.32);
     upperBridgeShape.quadraticCurveTo(0, 1.48, 1.32, 0.32);
     upperBridgeShape.lineTo(1.06, 0.05);
     upperBridgeShape.quadraticCurveTo(0, 0.85, -1.06, 0.05);
     upperBridgeShape.closePath();
-
     const upperBridgeGeo = new THREE.ExtrudeGeometry(upperBridgeShape, {
       depth: 0.055,
       bevelEnabled: true,
@@ -991,45 +1077,41 @@ export function TourbillonStage3D({
       bevelSegments: 2,
     });
     upperBridgeGeo.translate(0, 0, -0.02);
-    const upperBridgeMesh = new THREE.Mesh(upperBridgeGeo, bridgeMat);
-    layer1GearTrain.add(upperBridgeMesh);
 
-    // Lower V-Bridge supporting the gear train flanking the tourbillon
-    const flankBridgeGeo = new THREE.BoxGeometry(0.28, 0.86, 0.055);
-    const leftFlankBridge = new THREE.Mesh(flankBridgeGeo, bridgeMat);
-    leftFlankBridge.position.set(-0.98, -0.45, -0.01);
-    leftFlankBridge.rotation.z = 0.42;
-    const rightFlankBridge = new THREE.Mesh(flankBridgeGeo, bridgeMat);
-    rightFlankBridge.position.set(0.98, -0.45, -0.01);
-    rightFlankBridge.rotation.z = -0.42;
-    layer1GearTrain.add(leftFlankBridge, rightFlankBridge);
+    const leftFlankGeo = new THREE.BoxGeometry(0.28, 0.86, 0.055);
+    leftFlankGeo.rotateZ(0.42);
+    leftFlankGeo.translate(-0.98, -0.45, -0.01);
+    const rightFlankGeo = new THREE.BoxGeometry(0.28, 0.86, 0.055);
+    rightFlankGeo.rotateZ(-0.42);
+    rightFlankGeo.translate(0.98, -0.45, -0.01);
 
-    // Meshed Animated Gears!
-    // 1. Mainspring Barrel (12 o'clock) — Open-Worked Barrel revealing Coiling 3D Nivaflex Mainspring!
+    const mergedBridgesGeo = normalizePlanarBoxUVs(
+      mergeCompatibleGeometries([upperBridgeGeo, leftFlankGeo, rightFlankGeo]),
+      0.65,
+    );
+    upperBridgeGeo.dispose();
+    leftFlankGeo.dispose();
+    rightFlankGeo.dispose();
+    const bridgesMesh = new THREE.Mesh(mergedBridgesGeo, cotesShader.material);
+    bridgesMesh.userData.isHero = true;
+    layer1GearTrain.add(bridgesMesh);
+
     const barrelMesh = new THREE.Mesh(
       createGearGeometry(34, 0.56, 0.49, 0.16, 0.07, 6),
       rhodiumGearMat,
     );
     barrelMesh.position.set(0, 0.72, -0.06);
+    barrelMesh.userData.isHero = true;
     layer1GearTrain.add(barrelMesh);
 
-    // Recessed dark barrel housing behind the visible coiling spring
-    const barrelDrum = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.44, 0.44, 0.032, 32),
-      plateMat,
-    );
-    barrelDrum.rotation.x = Math.PI / 2;
-    barrelDrum.position.set(0, 0.72, -0.105);
-    layer1GearTrain.add(barrelDrum);
 
-    // Visible Coiling 3D Nivaflex Mainspring Spiral (tightens visibly as power reserve climbs 0->72h!)
-    const mainspringCoilMat = new THREE.MeshPhysicalMaterial({
+
+    const mainspringCoilMat = new THREE.MeshStandardMaterial({
       color: 0xd8b263,
       emissive: 0x3b2a0c,
       emissiveIntensity: 0.18,
       metalness: 0.94,
       roughness: 0.18,
-      clearcoat: 0.65,
     });
     const mainspringCoilMesh = new THREE.Mesh(
       createMainspringSpiralGeometry(6.2, 0.095, 0.41, 0.0135),
@@ -1038,31 +1120,31 @@ export function TourbillonStage3D({
     mainspringCoilMesh.position.set(0, 0.72, -0.082);
     layer1GearTrain.add(mainspringCoilMesh);
 
-    // 2. Center Wheel (0, 0)
     const centerWheelMesh = new THREE.Mesh(
       createGearGeometry(30, 0.48, 0.41, 0.14, 0.055, 5),
       brassGearMat,
     );
     centerWheelMesh.position.set(0, 0, -0.085);
+    centerWheelMesh.userData.isHero = true;
     layer1GearTrain.add(centerWheelMesh);
 
-    // 3. Third Wheel (2:30 o'clock)
     const thirdWheelMesh = new THREE.Mesh(
       createGearGeometry(24, 0.39, 0.33, 0.11, 0.055, 5),
       brassGearMat,
     );
     thirdWheelMesh.position.set(0.68, 0.18, -0.05);
+    thirdWheelMesh.userData.isHero = true;
     layer1GearTrain.add(thirdWheelMesh);
 
-    // 4. Fourth Wheel (8:30 o'clock)
     const fourthWheelMesh = new THREE.Mesh(
       createGearGeometry(26, 0.41, 0.35, 0.12, 0.055, 5),
       rhodiumGearMat,
     );
     fourthWheelMesh.position.set(-0.68, 0.14, -0.045);
+    fourthWheelMesh.userData.isHero = true;
     layer1GearTrain.add(fourthWheelMesh);
 
-    // 5. Chronograph Column Wheel (4 o'clock, iconic blued steel 8-pillar ratchet!)
+    // Column Wheel + 8 Pillars batched into 1 InstancedMesh!
     const columnWheelGroup = new THREE.Group();
     columnWheelGroup.position.set(0.84, -0.48, 0.01);
     const cwBase = new THREE.Mesh(
@@ -1070,44 +1152,53 @@ export function TourbillonStage3D({
       bluedScrewMat,
     );
     columnWheelGroup.add(cwBase);
+    const cwPillarGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.08, 10);
+    cwPillarGeo.rotateX(Math.PI / 2);
+    const cwPillarsInstanced = new THREE.InstancedMesh(cwPillarGeo, bluedScrewMat, 8);
     for (let i = 0; i < 8; i += 1) {
       const a = (i * Math.PI * 2) / 8;
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.022, 0.022, 0.08, 10),
-        bluedScrewMat,
-      );
-      pillar.rotation.x = Math.PI / 2;
-      pillar.position.set(Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.035);
-      columnWheelGroup.add(pillar);
+      dummy.position.set(Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.035);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      cwPillarsInstanced.setMatrixAt(i, dummy.matrix);
     }
+    cwPillarsInstanced.instanceMatrix.needsUpdate = true;
+    columnWheelGroup.add(cwPillarsInstanced);
     layer1GearTrain.add(columnWheelGroup);
 
-    // Ruby Jewel Bearings seated in 18K Gold Chatons across the movement bridges
-    const addRubyChaton = (parent: THREE.Object3D, x: number, y: number, z: number, r = 0.065) => {
-      const chaton = new THREE.Mesh(
-        new THREE.TorusGeometry(r * 1.18, r * 0.28, 12, 24),
-        brassGearMat,
-      );
-      chaton.position.set(x, y, z);
-      const ruby = new THREE.Mesh(
-        new THREE.CylinderGeometry(r, r * 0.85, 0.045, 20),
-        rubyJewelMat,
-      );
-      ruby.rotation.x = Math.PI / 2;
-      ruby.position.set(x, y, z + 0.006);
-      parent.add(chaton, ruby);
-    };
+    // 7 Synthetic Ruby Chaton Jewels batched into 2 InstancedMeshes (2 draw calls instead of 14!)
+    const chatonSpecs: Array<[number, number, number, number]> = [
+      [0, 0.72, 0.035, 0.072],
+      [0.68, 0.18, 0.025, 0.062],
+      [-0.68, 0.14, 0.025, 0.062],
+      [-0.96, -0.45, 0.03, 0.052],
+      [0.96, -0.45, 0.03, 0.052],
+      [-0.52, 0.78, 0.035, 0.048],
+      [0.52, 0.78, 0.035, 0.048],
+    ];
+    const unitChatonGeo = new THREE.TorusGeometry(1.18, 0.28, 8, 18);
+    const unitRubyGeo = new THREE.CylinderGeometry(1.0, 0.85, 0.7, 16);
+    unitRubyGeo.rotateX(Math.PI / 2);
+    const chatonsInstanced = new THREE.InstancedMesh(unitChatonGeo, brassGearMat, chatonSpecs.length);
+    const rubiesInstanced = new THREE.InstancedMesh(unitRubyGeo, rubyJewelMat, chatonSpecs.length);
+    chatonSpecs.forEach(([cx, cy, cz, cr], idx) => {
+      dummy.position.set(cx, cy, cz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(cr);
+      dummy.updateMatrix();
+      chatonsInstanced.setMatrixAt(idx, dummy.matrix);
 
-    addRubyChaton(layer1GearTrain, 0, 0.72, 0.035, 0.072);
-    addRubyChaton(layer1GearTrain, 0.68, 0.18, 0.025, 0.062);
-    addRubyChaton(layer1GearTrain, -0.68, 0.14, 0.025, 0.062);
-    addRubyChaton(layer1GearTrain, -0.96, -0.45, 0.03, 0.052);
-    addRubyChaton(layer1GearTrain, 0.96, -0.45, 0.03, 0.052);
-    addRubyChaton(layer1GearTrain, -0.52, 0.78, 0.035, 0.048);
-    addRubyChaton(layer1GearTrain, 0.52, 0.78, 0.035, 0.048);
+      dummy.position.set(cx, cy, cz + 0.006);
+      dummy.scale.set(cr, cr, 0.065);
+      dummy.updateMatrix();
+      rubiesInstanced.setMatrixAt(idx, dummy.matrix);
+    });
+    chatonsInstanced.instanceMatrix.needsUpdate = true;
+    rubiesInstanced.instanceMatrix.needsUpdate = true;
+    layer1GearTrain.add(chatonsInstanced, rubiesInstanced);
 
-    // Heat-blued bridge screws (material switches between blued & titanium per dial finish)
-    const bridgeScrews: THREE.Mesh[] = [];
+    // 6 Bridge Screws batched into 1 InstancedMesh (1 draw call!)
     const screwCoords: Array<[number, number, number]> = [
       [-1.08, 0.42, 0.04],
       [1.08, 0.42, 0.04],
@@ -1116,70 +1207,75 @@ export function TourbillonStage3D({
       [-1.12, -0.68, 0.035],
       [1.12, -0.68, 0.035],
     ];
-    const microScrewGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.03, 16);
-    screwCoords.forEach(([sx, sy, sz]) => {
-      const sMesh = new THREE.Mesh(microScrewGeo, bluedScrewMat);
-      sMesh.rotation.x = Math.PI / 2;
-      sMesh.position.set(sx, sy, sz);
-      layer1GearTrain.add(sMesh);
-      bridgeScrews.push(sMesh);
+    const microScrewGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.03, 14);
+    microScrewGeo.rotateX(Math.PI / 2);
+    const bridgeScrewsInstanced = new THREE.InstancedMesh(microScrewGeo, bluedScrewMat, screwCoords.length);
+    screwCoords.forEach(([sx, sy, sz], idx) => {
+      dummy.position.set(sx, sy, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      bridgeScrewsInstanced.setMatrixAt(idx, dummy.matrix);
     });
+    bridgeScrewsInstanced.instanceMatrix.needsUpdate = true;
+    layer1GearTrain.add(bridgeScrewsInstanced);
 
-    // ============================================================
+    // ========================================================================
     // LAYER 2: 60-SECOND FLYING TOURBILLON CAGE AT 6 O'CLOCK!
-    // ============================================================
+    // ========================================================================
     const tourbillonAnchor = new THREE.Group();
     tourbillonAnchor.position.set(0, -0.78, 0.04);
     layer2Tourbillon.add(tourbillonAnchor);
 
-    // Polished metallic aperture bezel ring framing the tourbillon cutout
     const tourbFrameRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.56, 0.042, 16, 48),
+      new THREE.TorusGeometry(0.56, 0.042, 12, 40),
       dialAccentMat,
     );
+    tourbFrameRing.userData.isHero = true;
     tourbillonAnchor.add(tourbFrameRing);
 
-    // Rotating 60-second Flying Tourbillon Cage
     const tourbillonCageGroup = new THREE.Group();
     tourbillonAnchor.add(tourbillonCageGroup);
 
-    // Upper & lower 3-arm lyre carriage rims
-    const cageRimGeo = new THREE.TorusGeometry(0.46, 0.026, 12, 42);
-    const upperCageRim = new THREE.Mesh(cageRimGeo, rhodiumGearMat);
-    upperCageRim.position.z = 0.075;
-    const lowerCageRim = new THREE.Mesh(cageRimGeo, rhodiumGearMat);
-    lowerCageRim.position.z = -0.075;
-    tourbillonCageGroup.add(upperCageRim, lowerCageRim);
+    // Merge upper/lower cage rims + top arms into 1 rhodium geometry & bot arms + pillars into 1 brass geometry!
+    const rhodiumCageGeos: THREE.BufferGeometry[] = [];
+    const brassCageGeos: THREE.BufferGeometry[] = [];
 
-    // 3 sculpted radial tourbillon bridge arms + 3 connecting titanium pillars + luminous tip marker
+    const uRim = new THREE.TorusGeometry(0.46, 0.026, 10, 36);
+    uRim.translate(0, 0, 0.075);
+    const lRim = new THREE.TorusGeometry(0.46, 0.026, 10, 36);
+    lRim.translate(0, 0, -0.075);
+    rhodiumCageGeos.push(uRim, lRim);
+
     for (let i = 0; i < 3; i += 1) {
       const a = (i * Math.PI * 2) / 3;
-      const armTop = new THREE.Mesh(
-        new THREE.BoxGeometry(0.44, 0.044, 0.022),
-        rhodiumGearMat,
-      );
-      armTop.position.set(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0.082);
-      armTop.rotation.z = a;
-      tourbillonCageGroup.add(armTop);
+      const armTop = new THREE.BoxGeometry(0.44, 0.044, 0.022);
+      armTop.rotateZ(a);
+      armTop.translate(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0.082);
+      rhodiumCageGeos.push(armTop);
 
-      const armBot = new THREE.Mesh(
-        new THREE.BoxGeometry(0.44, 0.044, 0.022),
-        brassGearMat,
-      );
-      armBot.position.set(Math.cos(a) * 0.22, Math.sin(a) * 0.22, -0.082);
-      armBot.rotation.z = a;
-      tourbillonCageGroup.add(armBot);
+      const armBot = new THREE.BoxGeometry(0.44, 0.044, 0.022);
+      armBot.rotateZ(a);
+      armBot.translate(Math.cos(a) * 0.22, Math.sin(a) * 0.22, -0.082);
+      brassCageGeos.push(armBot);
 
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.02, 0.02, 0.16, 12),
-        brassGearMat,
-      );
-      pillar.rotation.x = Math.PI / 2;
-      pillar.position.set(Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0);
-      tourbillonCageGroup.add(pillar);
+      const pillar = new THREE.CylinderGeometry(0.02, 0.02, 0.16, 10);
+      pillar.rotateX(Math.PI / 2);
+      pillar.translate(Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0);
+      brassCageGeos.push(pillar);
     }
 
-    // Small seconds pointer arrow on arm 0 (blued steel with lume tip)
+    const mergedRhodiumCage = mergeCompatibleGeometries(rhodiumCageGeos);
+    rhodiumCageGeos.forEach((g) => g.dispose());
+    const mergedBrassCage = mergeCompatibleGeometries(brassCageGeos);
+    brassCageGeos.forEach((g) => g.dispose());
+
+    const rhodiumCageMesh = new THREE.Mesh(mergedRhodiumCage, rhodiumGearMat);
+    rhodiumCageMesh.userData.isHero = true;
+    const brassCageMesh = new THREE.Mesh(mergedBrassCage, brassGearMat);
+    brassCageMesh.userData.isHero = true;
+    tourbillonCageGroup.add(rhodiumCageMesh, brassCageMesh);
+
     const cagePointer = new THREE.Mesh(
       new THREE.ConeGeometry(0.045, 0.14, 4),
       bluedScrewMat,
@@ -1188,62 +1284,62 @@ export function TourbillonStage3D({
     tourbillonCageGroup.add(cagePointer);
 
     const cageLumeDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.024, 12, 12),
-      lumeMat,
+      new THREE.SphereGeometry(0.026, 12, 12),
+      lumeShader.material,
     );
     cageLumeDot.position.set(0, 0.51, 0.105);
     tourbillonCageGroup.add(cageLumeDot);
 
-    // Oscillating 4Hz / 5Hz Balance Wheel inside the Tourbillon Cage!
+    const cageRuby = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.092, 0.078, 0.048, 16),
+      rubyJewelMat,
+    );
+    cageRuby.rotation.x = Math.PI / 2;
+    cageRuby.position.z = 0.096;
+    tourbillonCageGroup.add(cageRuby);
+
+    // Oscillating 4Hz / 5Hz Balance Wheel inside Tourbillon Cage
     const balanceWheelGroup = new THREE.Group();
     balanceWheelGroup.position.z = 0.015;
     tourbillonCageGroup.add(balanceWheelGroup);
 
-    const balanceRim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.028, 12, 42),
-      brassGearMat,
-    );
-    balanceWheelGroup.add(balanceRim);
+    const bRim = new THREE.TorusGeometry(0.36, 0.028, 10, 36);
+    const bBar = new THREE.BoxGeometry(0.7, 0.035, 0.02);
+    const mergedBalanceGeo = mergeCompatibleGeometries([bRim, bBar]);
+    bRim.dispose();
+    bBar.dispose();
+    const balanceWheelMesh = new THREE.Mesh(mergedBalanceGeo, brassGearMat);
+    balanceWheelMesh.userData.isHero = true;
+    balanceWheelGroup.add(balanceWheelMesh);
 
-    const balanceCrossbar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, 0.035, 0.02),
-      brassGearMat,
-    );
-    balanceWheelGroup.add(balanceCrossbar);
-
-    // 6 micro inertia timing weights around balance wheel rim
+    const weightGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.045, 10);
+    const weightsInstanced = new THREE.InstancedMesh(weightGeo, dialAccentMat, 6);
     for (let i = 0; i < 6; i += 1) {
       const a = (i * Math.PI * 2) / 6;
-      const weight = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.022, 0.022, 0.045, 10),
-        dialAccentMat,
-      );
-      weight.position.set(Math.cos(a) * 0.39, Math.sin(a) * 0.39, 0);
-      weight.rotation.z = a;
-      balanceWheelGroup.add(weight);
+      dummy.position.set(Math.cos(a) * 0.39, Math.sin(a) * 0.39, 0);
+      dummy.rotation.set(0, 0, a);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      weightsInstanced.setMatrixAt(i, dummy.matrix);
     }
+    weightsInstanced.instanceMatrix.needsUpdate = true;
+    balanceWheelGroup.add(weightsInstanced);
 
-    // Hairspring Alloy PBR Materials (Nivarox Blued Steel vs Iridescent Silicon Spiromax Si)
-    const nivaroxHairspringMat = new THREE.MeshPhysicalMaterial({
+    const nivaroxHairspringMat = new THREE.MeshStandardMaterial({
       color: 0x2563eb,
       emissive: 0x000000,
       emissiveIntensity: 0,
       metalness: 0.9,
       roughness: 0.16,
-      clearcoat: 0.75,
     });
-
-    const siliconHairspringMat = new THREE.MeshPhysicalMaterial({
+    const siliconHairspringMat = new THREE.MeshStandardMaterial({
       color: 0x6366f1,
       emissive: 0x22d3ee,
       emissiveIntensity: 0.45,
       metalness: 0.72,
-      roughness: 0.1,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      roughness: 0.12,
     });
 
-    // Spiral Breguet Hairspring (switches material live between Nivarox Steel & Silicon Spiromax!)
     const hairspringMesh = new THREE.Mesh(
       createBreguetHairspringGeometry(4.5, 0.055, 0.25, 0.0085),
       nivaroxHairspringMat,
@@ -1251,7 +1347,6 @@ export function TourbillonStage3D({
     hairspringMesh.position.z = 0.038;
     tourbillonCageGroup.add(hairspringMesh);
 
-    // Subtle Tourbillon Magnetic Field Status Ring (Crimson alarm when magnetized, Emerald shield on Si-14)
     const tourbMagneticAuraMat = new THREE.MeshBasicMaterial({
       color: 0xf43f5e,
       transparent: true,
@@ -1260,13 +1355,13 @@ export function TourbillonStage3D({
       depthWrite: false,
     });
     const tourbMagneticAuraRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.026, 12, 48),
+      new THREE.TorusGeometry(0.62, 0.026, 8, 36),
       tourbMagneticAuraMat,
     );
     tourbMagneticAuraRing.position.z = 0.05;
+    tourbMagneticAuraRing.userData.isTransparentOverlay = true;
     tourbillonAnchor.add(tourbMagneticAuraRing);
 
-    // 15-Tooth Escape Wheel inside lower cage
     const escapeWheelMesh = new THREE.Mesh(
       createGearGeometry(15, 0.23, 0.16, 0.06, 0.024, 3),
       brassGearMat,
@@ -1274,97 +1369,109 @@ export function TourbillonStage3D({
     escapeWheelMesh.position.set(0.14, 0.08, -0.045);
     tourbillonCageGroup.add(escapeWheelMesh);
 
-    // Central Glowing Synthetic Ruby Pivot Jewel in 18K Gold Chaton
-    addRubyChaton(tourbillonCageGroup, 0, 0, 0.092, 0.075);
-
-    // ============================================================
-    // LAYER 3: OPENWORKED SKELETON DIAL, 12 FACETED INDICES & LUME
-    // ============================================================
-    // Sloped metallic outer chapter ring / rehaut
+    // ========================================================================
+    // LAYER 3: SKELETON DIAL, BATON INDICES & SUPERLUMINOVA GLSL
+    // ========================================================================
     const chapterRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.52, 0.065, 16, 64),
+      new THREE.TorusGeometry(1.52, 0.065, 12, 48),
       plateMat,
     );
     chapterRing.position.z = 0.12;
+    chapterRing.userData.isHero = true;
     layer3SkeletonDial.add(chapterRing);
 
-    // 60 crisp minute hash marks around chapter ring
+    // 60 Minute Hash Marks batched into 2 InstancedMeshes (`12` hour + `48` minute = 2 draw calls!)
     const tickGeo = new THREE.BoxGeometry(0.016, 0.065, 0.015);
+    const hourTicksInstanced = new THREE.InstancedMesh(tickGeo, dialAccentMat, 12);
+    const minTicksInstanced = new THREE.InstancedMesh(tickGeo, titaniumScrewMat, 48);
+    let hTickIdx = 0;
+    let mTickIdx = 0;
     for (let i = 0; i < 60; i += 1) {
       const a = (i * Math.PI * 2) / 60;
       const isHour = i % 5 === 0;
-      const tick = new THREE.Mesh(
-        tickGeo,
-        isHour ? dialAccentMat : titaniumScrewMat,
-      );
-      tick.scale.set(isHour ? 1.5 : 0.85, isHour ? 1.35 : 0.8, 1);
-      tick.position.set(Math.sin(a) * 1.46, Math.cos(a) * 1.46, 0.145);
-      tick.rotation.z = -a;
-      layer3SkeletonDial.add(tick);
+      dummy.position.set(Math.sin(a) * 1.46, Math.cos(a) * 1.46, 0.145);
+      dummy.rotation.set(0, 0, -a);
+      dummy.scale.set(isHour ? 1.5 : 0.85, isHour ? 1.35 : 0.8, 1);
+      dummy.updateMatrix();
+      if (isHour) hourTicksInstanced.setMatrixAt(hTickIdx++, dummy.matrix);
+      else minTicksInstanced.setMatrixAt(mTickIdx++, dummy.matrix);
     }
+    hourTicksInstanced.instanceMatrix.needsUpdate = true;
+    minTicksInstanced.instanceMatrix.needsUpdate = true;
+    layer3SkeletonDial.add(hourTicksInstanced, minTicksInstanced);
 
-    // 12 Faceted Applied Baton Indices with Super-LumiNova Inlays!
+    // 12 Applied Baton Indices + SuperLumiNovaNightGLSL Inlays batched into 2 InstancedMeshes!
+    const batonBaseGeo = new THREE.BoxGeometry(1, 1, 0.045);
+    const lumeBaseGeo = new THREE.BoxGeometry(1, 1, 0.022);
+    const batonSpecs: Array<{ x: number; y: number; rotZ: number; bw: number; bh: number; lw: number; lh: number }> = [];
     for (let h = 0; h < 12; h += 1) {
-      const a = (h * Math.PI * 2) / 12;
       if (h === 6) {
-        // Short framing marker beneath 6 o'clock tourbillon
-        const shortIdx = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 0.11, 0.04),
-          dialAccentMat,
-        );
-        shortIdx.position.set(0, -1.43, 0.155);
-        const shortLume = new THREE.Mesh(
-          new THREE.BoxGeometry(0.04, 0.07, 0.018),
-          lumeMat,
-        );
-        shortLume.position.set(0, -1.43, 0.175);
-        layer3SkeletonDial.add(shortIdx, shortLume);
+        batonSpecs.push({ x: 0, y: -1.43, rotZ: 0, bw: 0.08, bh: 0.11, lw: 0.04, lh: 0.07 });
         continue;
       }
-
+      const a = (h * Math.PI * 2) / 12;
       const isTwelve = h === 0;
       const offsets = isTwelve ? [-0.062, 0.062] : [0];
       offsets.forEach((offX) => {
-        const holder = new THREE.Group();
-        holder.rotation.z = -a;
-
-        const baton = new THREE.Mesh(
-          new THREE.BoxGeometry(isTwelve ? 0.075 : 0.09, 0.28, 0.045),
-          dialAccentMat,
-        );
-        baton.position.set(offX, 1.29, 0.155);
-        holder.add(baton);
-
-        const lumeStrip = new THREE.Mesh(
-          new THREE.BoxGeometry(isTwelve ? 0.036 : 0.044, 0.21, 0.022),
-          lumeMat,
-        );
-        lumeStrip.position.set(offX, 1.29, 0.178);
-        holder.add(lumeStrip);
-
-        layer3SkeletonDial.add(holder);
+        const cosA = Math.cos(-a);
+        const sinA = Math.sin(-a);
+        const lx = offX * cosA - 1.29 * sinA;
+        const ly = offX * sinA + 1.29 * cosA;
+        batonSpecs.push({
+          x: lx,
+          y: ly,
+          rotZ: -a,
+          bw: isTwelve ? 0.075 : 0.09,
+          bh: 0.28,
+          lw: isTwelve ? 0.036 : 0.044,
+          lh: 0.21,
+        });
       });
     }
+    const batonsInstanced = new THREE.InstancedMesh(batonBaseGeo, dialAccentMat, batonSpecs.length);
+    const batonLumesInstanced = new THREE.InstancedMesh(lumeBaseGeo, lumeShader.material, batonSpecs.length);
+    batonSpecs.forEach((sp, idx) => {
+      dummy.position.set(sp.x, sp.y, 0.155);
+      dummy.rotation.set(0, 0, sp.rotZ);
+      dummy.scale.set(sp.bw, sp.bh, 1);
+      dummy.updateMatrix();
+      batonsInstanced.setMatrixAt(idx, dummy.matrix);
 
-    // Architectural Skeleton Dial Struts (connecting center hub to 12, 3, 9 o'clock)
-    const strutGeo = new THREE.BoxGeometry(0.085, 1.25, 0.03);
-    const strutLeft = new THREE.Mesh(strutGeo, bridgeMat);
-    strutLeft.position.set(-0.68, 0, 0.105);
-    strutLeft.rotation.z = Math.PI / 2;
-    const strutRight = new THREE.Mesh(strutGeo, bridgeMat);
-    strutRight.position.set(0.68, 0, 0.105);
-    strutRight.rotation.z = Math.PI / 2;
-    layer3SkeletonDial.add(strutLeft, strutRight);
+      dummy.position.set(sp.x, sp.y, 0.178);
+      dummy.scale.set(sp.lw, sp.lh, 1);
+      dummy.updateMatrix();
+      batonLumesInstanced.setMatrixAt(idx, dummy.matrix);
+    });
+    batonsInstanced.instanceMatrix.needsUpdate = true;
+    batonLumesInstanced.instanceMatrix.needsUpdate = true;
+    layer3SkeletonDial.add(batonsInstanced, batonLumesInstanced);
 
-    // 9 o'clock Power Reserve Subdial Ring
-    const prRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.32, 0.024, 12, 36),
-      dialAccentMat,
-    );
-    prRing.position.set(-0.84, 0.04, 0.13);
-    layer3SkeletonDial.add(prRing);
+    // Merged Skeleton Dial Struts with CotesDeGeneveGuillocheGLSL (1 draw call!)
+    const sLeft = new THREE.BoxGeometry(0.085, 1.25, 0.03);
+    sLeft.rotateZ(Math.PI / 2);
+    sLeft.translate(-0.68, 0, 0.105);
+    const sRight = new THREE.BoxGeometry(0.085, 1.25, 0.03);
+    sRight.rotateZ(Math.PI / 2);
+    sRight.translate(0.68, 0, 0.105);
+    const mergedStrutsGeo = normalizePlanarBoxUVs(mergeCompatibleGeometries([sLeft, sRight]), 0.65);
+    sLeft.dispose();
+    sRight.dispose();
+    const dialStrutsMesh = new THREE.Mesh(mergedStrutsGeo, cotesShader.material);
+    dialStrutsMesh.userData.isHero = true;
+    layer3SkeletonDial.add(dialStrutsMesh);
 
-    // Ruby low-reserve warning arc on 9 o'clock subdial
+    // 9H & 3H Subdial Rings merged into 1 geometry (1 draw call!)
+    const prRingGeo = new THREE.TorusGeometry(0.32, 0.024, 10, 32);
+    prRingGeo.translate(-0.84, 0.04, 0.13);
+    const chRingGeo = new THREE.TorusGeometry(0.32, 0.024, 10, 32);
+    chRingGeo.translate(0.84, 0.04, 0.13);
+    const mergedSubRingsGeo = mergeCompatibleGeometries([prRingGeo, chRingGeo]);
+    prRingGeo.dispose();
+    chRingGeo.dispose();
+    const subRingsMesh = new THREE.Mesh(mergedSubRingsGeo, dialAccentMat);
+    subRingsMesh.userData.isHero = true;
+    layer3SkeletonDial.add(subRingsMesh);
+
     const prLowArc = new THREE.Mesh(
       new THREE.TorusGeometry(0.28, 0.018, 8, 16, Math.PI * 0.45),
       rubyJewelMat,
@@ -1373,88 +1480,64 @@ export function TourbillonStage3D({
     prLowArc.rotation.z = -Math.PI * 0.85;
     layer3SkeletonDial.add(prLowArc);
 
-    // 3 o'clock Chronograph 30-Minute Register Ring
-    const chronoSubRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.32, 0.024, 12, 36),
-      dialAccentMat,
-    );
-    chronoSubRing.position.set(0.84, 0.04, 0.13);
-    layer3SkeletonDial.add(chronoSubRing);
-
-    // Perpetual Calendar Moonphase Disc (visible when Perpetual calibre is active!)
     const perpetualDiscGroup = new THREE.Group();
     perpetualDiscGroup.position.set(0, 0.68, 0.125);
-    const moonBackdrop = new THREE.Mesh(
-      new THREE.CircleGeometry(0.28, 32),
-      bluedScrewMat,
-    );
-    const moonGold = new THREE.Mesh(
-      new THREE.CircleGeometry(0.09, 24),
-      brassGearMat,
-    );
+    const moonBackdrop = new THREE.Mesh(new THREE.CircleGeometry(0.28, 28), bluedScrewMat);
+    const moonGold = new THREE.Mesh(new THREE.CircleGeometry(0.09, 20), brassGearMat);
     moonGold.position.set(0.07, 0.05, 0.008);
-    const moonRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.285, 0.02, 10, 32),
-      dialAccentMat,
-    );
+    const moonRing = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.02, 8, 28), dialAccentMat);
     perpetualDiscGroup.add(moonBackdrop, moonGold, moonRing);
     layer3SkeletonDial.add(perpetualDiscGroup);
 
-    // ============================================================
-    // LAYER 4: FACETED DAUPHINE HANDS & CHRONOGRAPH SWEEP HANDS
-    // ============================================================
-    // Hour Hand
+    // ========================================================================
+    // LAYER 4: FACETED DAUPHINE HANDS (WITH SUPERLUMINOVA GLSL) & CHRONO SWEEP
+    // ========================================================================
     const hourHandPivot = new THREE.Group();
     hourHandPivot.position.z = 0.21;
     const hourBlade = new THREE.Mesh(
       createWatchHandGeometry(0.86, 0.18, 0.095, 0.026),
       dialAccentMat,
     );
+    hourBlade.userData.isHero = true;
     const hourLume = new THREE.Mesh(
       new THREE.BoxGeometry(0.042, 0.56, 0.016),
-      lumeMat,
+      lumeShader.material,
     );
     hourLume.position.set(0, 0.44, 0.018);
     hourHandPivot.add(hourBlade, hourLume);
     layer4Hands.add(hourHandPivot);
 
-    // Minute Hand
     const minuteHandPivot = new THREE.Group();
     minuteHandPivot.position.z = 0.255;
     const minuteBlade = new THREE.Mesh(
       createWatchHandGeometry(1.26, 0.22, 0.078, 0.024),
       dialAccentMat,
     );
+    minuteBlade.userData.isHero = true;
     const minuteLume = new THREE.Mesh(
       new THREE.BoxGeometry(0.036, 0.88, 0.016),
-      lumeMat,
+      lumeShader.material,
     );
     minuteLume.position.set(0, 0.64, 0.018);
     minuteHandPivot.add(minuteBlade, minuteLume);
     layer4Hands.add(minuteHandPivot);
 
-    // Central Chronograph Sweep Seconds Hand (slim needle + ruby arrow tip!)
     const chronoSecondsPivot = new THREE.Group();
     chronoSecondsPivot.position.z = 0.295;
-    const chronoShaft = new THREE.Mesh(
-      new THREE.BoxGeometry(0.024, 1.62, 0.016),
-      chronoHandMat,
-    );
-    chronoShaft.position.y = 0.52;
-    const chronoTip = new THREE.Mesh(
-      new THREE.ConeGeometry(0.052, 0.15, 4),
-      chronoHandMat,
-    );
-    chronoTip.position.y = 1.35;
-    const chronoTailRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.075, 0.018, 10, 20),
-      chronoHandMat,
-    );
-    chronoTailRing.position.y = -0.34;
-    chronoSecondsPivot.add(chronoShaft, chronoTip, chronoTailRing);
+    const cShaft = new THREE.BoxGeometry(0.024, 1.62, 0.016);
+    cShaft.translate(0, 0.52, 0);
+    const cTip = new THREE.ConeGeometry(0.052, 0.15, 4);
+    cTip.translate(0, 1.35, 0);
+    const cTail = new THREE.TorusGeometry(0.075, 0.018, 8, 18);
+    cTail.translate(0, -0.34, 0);
+    const mergedChronoHandGeo = mergeCompatibleGeometries([cShaft, cTip, cTail]);
+    cShaft.dispose();
+    cTip.dispose();
+    cTail.dispose();
+    const chronoHandMesh = new THREE.Mesh(mergedChronoHandGeo, chronoHandMat);
+    chronoSecondsPivot.add(chronoHandMesh);
     layer4Hands.add(chronoSecondsPivot);
 
-    // Split-Seconds Rattrapante Secondary Hand (blued steel, visible on Rattrapante calibre)
     const rattrapanteHandPivot = new THREE.Group();
     rattrapanteHandPivot.position.z = 0.28;
     const rattShaft = new THREE.Mesh(
@@ -1465,94 +1548,83 @@ export function TourbillonStage3D({
     rattrapanteHandPivot.add(rattShaft);
     layer4Hands.add(rattrapanteHandPivot);
 
-    // 9 o'clock Power Reserve Subdial Needle
     const powerReserveNeedlePivot = new THREE.Group();
     powerReserveNeedlePivot.position.set(-0.84, 0.04, 0.175);
-    const prNeedle = new THREE.Mesh(
-      createWatchHandGeometry(0.24, 0.06, 0.028, 0.015),
-      chronoHandMat,
+    powerReserveNeedlePivot.add(
+      new THREE.Mesh(createWatchHandGeometry(0.24, 0.06, 0.028, 0.015), chronoHandMat),
     );
-    powerReserveNeedlePivot.add(prNeedle);
     layer4Hands.add(powerReserveNeedlePivot);
 
-    // 3 o'clock Chronograph 30-Minute Subdial Needle
     const chronoMinutesPivot = new THREE.Group();
     chronoMinutesPivot.position.set(0.84, 0.04, 0.175);
-    const cmNeedle = new THREE.Mesh(
-      createWatchHandGeometry(0.24, 0.06, 0.028, 0.015),
-      dialAccentMat,
+    chronoMinutesPivot.add(
+      new THREE.Mesh(createWatchHandGeometry(0.24, 0.06, 0.028, 0.015), dialAccentMat),
     );
-    chronoMinutesPivot.add(cmNeedle);
     layer4Hands.add(chronoMinutesPivot);
 
-    // Central Cannon Pinion Cap
     const centerCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.095, 0.11, 0.11, 24),
+      new THREE.CylinderGeometry(0.095, 0.11, 0.11, 20),
       dialAccentMat,
     );
     centerCap.rotation.x = Math.PI / 2;
     centerCap.position.z = 0.27;
+    centerCap.userData.isHero = true;
     layer4Hands.add(centerCap);
 
-    // ============================================================
-    // LAYER 5: SCULPTED OCTAGONAL BEZEL + 8 MACHINED TITANIUM SCREWS
-    // ============================================================
+    // ========================================================================
+    // LAYER 5: SCULPTED OCTAGONAL BEZEL + 8 INSTANCED TITANIUM SCREWS
+    // ========================================================================
     const bezelGeo = createOctagonalRingGeometry(1.98, 1.54, 0.18, 0.045);
     const bezelMesh = new THREE.Mesh(bezelGeo, bezelMetalMat);
     bezelMesh.position.z = 0.24;
+    bezelMesh.castShadow = true;
+    bezelMesh.userData.isHero = true;
     layer5Bezel.add(bezelMesh);
 
-    // 8 Machined Countersunk Titanium Bezel Screws with aligned radial slots!
-    const bezelScrewGeo = new THREE.CylinderGeometry(0.092, 0.092, 0.04, 20);
+    const bezelScrewGeo = new THREE.CylinderGeometry(0.092, 0.092, 0.04, 16);
+    bezelScrewGeo.rotateX(Math.PI / 2);
     const bezelSlotGeo = new THREE.BoxGeometry(0.145, 0.024, 0.048);
     const slotDarkMat = new THREE.MeshBasicMaterial({ color: 0x101319 });
-
+    const bezelScrewsInstanced = new THREE.InstancedMesh(bezelScrewGeo, titaniumScrewMat, 8);
+    const bezelSlotsInstanced = new THREE.InstancedMesh(bezelSlotGeo, slotDarkMat, 8);
     for (let i = 0; i < 8; i += 1) {
       const a = (i * Math.PI * 2) / 8 + Math.PI / 8;
       const sx = Math.cos(a) * 1.75;
       const sy = Math.sin(a) * 1.75 * 1.032;
+      dummy.position.set(sx, sy, 0.355);
+      dummy.rotation.set(0, 0, a);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      bezelScrewsInstanced.setMatrixAt(i, dummy.matrix);
 
-      const screwGroup = new THREE.Group();
-      screwGroup.position.set(sx, sy, 0.355);
-      screwGroup.rotation.z = a;
-
-      const head = new THREE.Mesh(bezelScrewGeo, titaniumScrewMat);
-      head.rotation.x = Math.PI / 2;
-      const slot = new THREE.Mesh(bezelSlotGeo, slotDarkMat);
-      slot.position.z = 0.006;
-
-      screwGroup.add(head, slot);
-      layer5Bezel.add(screwGroup);
+      dummy.position.set(sx, sy, 0.361);
+      dummy.updateMatrix();
+      bezelSlotsInstanced.setMatrixAt(i, dummy.matrix);
     }
+    bezelScrewsInstanced.instanceMatrix.needsUpdate = true;
+    bezelSlotsInstanced.instanceMatrix.needsUpdate = true;
+    layer5Bezel.add(bezelScrewsInstanced, bezelSlotsInstanced);
 
-    // ============================================================
-    // LAYER 6: DOMED SAPPHIRE CRYSTAL
-    // ============================================================
+    // ========================================================================
+    // LAYER 6: DOMED SAPPHIRE CRYSTAL (SAPPHIRE CRYSTAL AR GLSL)
+    // ========================================================================
     const sapphireDome = new THREE.Mesh(
       createSapphireDomeGeometry(1.62, 0.22),
-      sapphireMat,
+      sapphireShader.material,
     );
     sapphireDome.position.z = 0.34;
+    sapphireDome.userData.isTransparentOverlay = true;
     layer6Sapphire.add(sapphireDome);
 
-    // Subtle anti-reflective sapphire perimeter gasket gleam
-    const sapphireRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.57, 0.018, 10, 64),
-      new THREE.MeshBasicMaterial({
-        color: 0xbae6fd,
-        transparent: true,
-        opacity: 0.28,
-      }),
-    );
-    sapphireRim.position.z = 0.35;
-    layer6Sapphire.add(sapphireRim);
 
-    // ============================================================
-    // DYNAMIC APPEARANCE SYNCHRONIZATION (METAL, DIAL, STRAP, ENGRAVING, LUME)
-    // ============================================================
+
+    // ========================================================================
+    // DYNAMIC APPEARANCE & LIGHTING SYNCHRONIZATION
+    // ========================================================================
     const applyAppearance = (
       cfg: WatchConfiguration,
       isLume: boolean,
+      isDaylight: boolean,
       currentTheme: ThemeMode,
     ) => {
       const calibre = getCalibreById(cfg.calibreId);
@@ -1560,51 +1632,56 @@ export function TourbillonStage3D({
       const dial = getDialFinishById(cfg.dialFinishId);
       const strap = getStrapById(cfg.strapId);
 
-      // Update Case & Bezel Metal PBR
       caseMetalMat.color.set(metal.hex);
       caseMetalMat.metalness = metal.metalness;
       caseMetalMat.roughness = metal.roughness;
-      caseMetalMat.clearcoat = metal.clearcoat;
       caseMetalMat.map = metal.isForgedCarbon ? forgedCarbonTex : null;
       caseMetalMat.needsUpdate = true;
 
       bezelMetalMat.color.set(metal.bezelHex);
       bezelMetalMat.metalness = metal.metalness;
       bezelMetalMat.roughness = Math.max(0.12, metal.roughness - 0.03);
-      bezelMetalMat.clearcoat = metal.clearcoat + 0.1;
       bezelMetalMat.map = metal.isForgedCarbon ? forgedCarbonTex : null;
       bezelMetalMat.needsUpdate = true;
 
-      // Update Skeleton Dial Finishes
-      bridgeMat.color.set(dial.bridgeHex);
       plateMat.color.set(dial.plateHex);
       dialAccentMat.color.set(dial.accentHex);
 
-      bridgeScrews.forEach((s) => {
-        s.material = dial.bluedScrews ? bluedScrewMat : titaniumScrewMat;
+      cotesShader.setAppearance({
+        bridgeHex: dial.bridgeHex,
+        accentHex: dial.accentHex,
+        lumeNight: isLume,
+        daylightSalon: isDaylight,
+      });
+      sapphireShader.setLighting(isLume, isDaylight);
+      lumeShader.update({
+        lumeHex: dial.lumeHex,
+        lumeNight: isLume,
+        timeSec: 0,
       });
 
-      // Complication visibility (Perpetual Moonphase vs Rattrapante Split Hand)
+      bridgeScrewsInstanced.material = dial.bluedScrews ? bluedScrewMat : titaniumScrewMat;
+
       perpetualDiscGroup.visible = calibre.hasPerpetualCalendar;
       rattrapanteHandPivot.visible = calibre.hasSplitChronograph;
 
-      // Update Strap / Bracelet appearance
       const isBracelet = strap.style === 'bracelet';
       strapMainMat.color.set(isBracelet ? metal.hex : strap.hex);
       strapMainMat.metalness = isBracelet ? 0.92 : strap.style === 'rubber' ? 0.12 : 0.06;
-      strapMainMat.roughness = isBracelet ? 0.25 : strap.style === 'alcantara' ? 0.92 : strap.style === 'rubber' ? 0.58 : 0.72;
+      strapMainMat.roughness = isBracelet
+        ? 0.25
+        : strap.style === 'alcantara'
+          ? 0.92
+          : strap.style === 'rubber'
+            ? 0.58
+            : 0.72;
       strapMainMat.bumpMap = strap.style === 'alligator' ? leatherBumpTex : null;
       strapMainMat.needsUpdate = true;
 
       strapStitchMat.color.set(strap.stitchHex);
-      strapStitchRefs.forEach((m) => {
-        m.visible = !isBracelet;
-      });
-      braceletMidLinkRefs.forEach((m) => {
-        m.visible = isBracelet;
-      });
+      strapStitchesInstanced.visible = !isBracelet;
+      braceletMidLinksInstanced.visible = isBracelet;
 
-      // Rebuild Live Laser-Engraved Exhibition Caseback CanvasTexture
       if (casebackTexture) {
         casebackTexture.dispose();
       }
@@ -1620,59 +1697,216 @@ export function TourbillonStage3D({
       casebackMat.map = casebackTexture;
       casebackMat.needsUpdate = true;
 
-      // Lume Night vs Studio Atelier Lighting
       if (isLume) {
-        lumeMat.emissive.set(0x00f5d4);
-        lumeMat.emissiveIntensity = 3.4;
-        lumeMat.color.set(0x7ef9ff);
-        rubyJewelMat.emissiveIntensity = 1.9;
-        ambientLight.intensity = 0.08;
-        keyLight.intensity = 0.28;
-        fillLight.intensity = 0.22;
+        coveDome.setAtmosphere('lume');
+        rubyJewelMat.emissiveIntensity = 1.65;
+        hemiLight.intensity = 0.14;
+        keyLight.intensity = 0.34;
+        fillLight.intensity = 0.26;
         rimLight.intensity = 0.85;
-        tourbillonSpot.intensity = 0.45;
-        lumeGlowLight.intensity = 2.6;
-        lumeGlowLight.color.set(dial.lumeHex);
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 1.06;
+      } else if (isDaylight) {
+        coveDome.setAtmosphere('daylight');
+        rubyJewelMat.emissiveIntensity = 0.38;
+        hemiLight.intensity = 1.18;
+        keyLight.intensity = 2.85;
+        fillLight.intensity = 1.55;
+        rimLight.intensity = 1.65;
+        renderer.toneMappingExposure = 1.28;
       } else {
-        lumeMat.emissive.set(dial.lumeHex);
-        lumeMat.emissiveIntensity = 0.14;
-        lumeMat.color.set(0xf3f8fc);
+        coveDome.setAtmosphere(currentTheme === 'dark' ? 'nocturne' : 'salon');
         rubyJewelMat.emissiveIntensity = 0.45;
-        ambientLight.intensity = currentTheme === 'light' ? 0.54 : 0.46;
-        keyLight.intensity = currentTheme === 'light' ? 2.4 : 2.25;
-        fillLight.intensity = 1.25;
-        rimLight.intensity = 1.55;
-        tourbillonSpot.intensity = 1.4;
-        lumeGlowLight.intensity = 0;
-        renderer.toneMappingExposure = currentTheme === 'light' ? 1.24 : 1.18;
+        hemiLight.intensity = currentTheme === 'light' ? 0.74 : 0.62;
+        keyLight.intensity = currentTheme === 'light' ? 2.42 : 2.22;
+        fillLight.intensity = 1.18;
+        rimLight.intensity = 1.45;
+        renderer.toneMappingExposure = currentTheme === 'light' ? 1.2 : 1.14;
       }
+
+      invalidateShadows();
     };
 
-    // Camera Smooth Orbit + Preset Transition State
     const camGoal: CameraTargetState = {
       pos: new THREE.Vector3(...initialCam.pos),
       look: new THREE.Vector3(...initialCam.look),
     };
     const camCurrentLook = new THREE.Vector3(...initialCam.look);
+    const camDesiredPos = new THREE.Vector3();
 
     const setCameraGoal = (preset: CameraPresetId, isMagnetLab = false) => {
       const target = isMagnetLab ? MAGNET_LAB_CAMERA : CAMERA_PRESETS[preset];
       camGoal.pos.set(...target.pos);
       camGoal.look.set(...target.look);
+      if (isSoftware && isMountedReady) {
+        camera.position.lerp(camGoal.pos, 0.65);
+        camCurrentLook.lerp(camGoal.look, 0.65);
+      }
+      invalidateShadows();
     };
 
-    sceneUpdaterRef.current = { applyAppearance, setCameraGoal };
+    const setPausedState = (paused: boolean) => {
+      telemetryGuard.setPaused(paused);
+    };
+
+    sceneUpdaterRef.current = {
+      applyAppearance,
+      setCameraGoal,
+      setPausedState,
+      invalidateShadows,
+    };
+
     applyAppearance(
       livePropsRef.current.config,
       livePropsRef.current.lumeNight,
+      livePropsRef.current.daylightSalon,
       livePropsRef.current.theme,
     );
     if (livePropsRef.current.magnetLabActive) {
       setCameraGoal(livePropsRef.current.cameraPreset, true);
     }
 
-    // Direct 3D Raycast + 360° Orbit Pointer Controller
+    // ========================================================================
+    // RULE 13: 5-RAY FRUSTUM STENCIL HERO LINE-OF-SIGHT VERIFIER
+    // ========================================================================
+    const losRaycaster = new THREE.Raycaster();
+    const losHeroCenter = new THREE.Vector3(0, -0.05, 0);
+    const losRight = new THREE.Vector3();
+    const losUp = new THREE.Vector3();
+    const losTarget = new THREE.Vector3();
+    const losDir = new THREE.Vector3();
+
+    const evaluateHeroLineOfSight = (): { ratio: number; clear: boolean } => {
+      scene.updateMatrixWorld(false);
+      camera.updateMatrixWorld(false);
+      losRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      losUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      const R = 1.55;
+      const offsets: Array<[number, number]> = [
+        [0, 0],
+        [0.35 * R, 0],
+        [-0.35 * R, 0],
+        [0, 0.35 * R],
+        [0, -0.35 * R],
+      ];
+
+      let clearHits = 0;
+      for (let i = 0; i < offsets.length; i += 1) {
+        const [ox, oy] = offsets[i];
+        losTarget
+          .copy(losHeroCenter)
+          .addScaledVector(losRight, ox)
+          .addScaledVector(losUp, oy);
+        losDir.copy(losTarget).sub(camera.position).normalize();
+        losRaycaster.set(camera.position, losDir);
+        const hits = losRaycaster.intersectObjects(scene.children, true);
+
+        let rayClear = true;
+        for (let k = 0; k < hits.length; k += 1) {
+          const obj = hits[k].object;
+          if (!obj.visible || obj === coveDome.mesh) continue;
+          let hiddenAncestor = false;
+          let p: THREE.Object3D | null = obj.parent;
+          while (p) {
+            if (!p.visible) {
+              hiddenAncestor = true;
+              break;
+            }
+            p = p.parent;
+          }
+          if (hiddenAncestor) continue;
+          if (obj.userData?.isTransparentOverlay) continue;
+          const mat = (obj as THREE.Mesh).material;
+          if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity < 0.5) continue;
+
+          // First opaque hit along the ray: check if part of watchRoot / hero assembly
+          let isWatchPart = Boolean(obj.userData?.isHero);
+          let cur: THREE.Object3D | null = obj;
+          while (cur && !isWatchPart) {
+            if (cur === watchRoot) isWatchPart = true;
+            cur = cur.parent;
+          }
+          rayClear = isWatchPart;
+          break;
+        }
+        if (rayClear) clearHits += 1;
+      }
+
+      const ratio = clearHits / 5;
+      return { ratio, clear: clearHits >= 4 };
+    };
+
+    const publishRuntimeTelemetry = (forceDisposed = false) => {
+      const snap = telemetryGuard.getSnapshot();
+      // Strict contract: only publish live metrics after sampleCount >= 1 (except final dispose snapshot)
+      if (!forceDisposed && snap.sampleCount < 1) return;
+
+      const uniqueShaders = new Set<string>();
+      const uniqueTextures = new Set<string>();
+      let walkedTris = 0;
+      let hasShadowCaster = false;
+
+      if (scene.environment instanceof THREE.Texture) {
+        uniqueTextures.add(scene.environment.uuid);
+      }
+
+      scene.traverse((obj) => {
+        if (!obj.visible) return;
+        if (obj instanceof THREE.Light && obj.castShadow) {
+          hasShadowCaster = true;
+        }
+        if (obj instanceof THREE.Mesh) {
+          if (obj.castShadow || obj.receiveShadow) hasShadowCaster = true;
+          const gTris = countGeometryTris(obj.geometry);
+          walkedTris += obj instanceof THREE.InstancedMesh ? gTris * obj.count : gTris;
+
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            if (mat instanceof THREE.ShaderMaterial || Boolean(mat.userData?.tvtCustomShader)) {
+              uniqueShaders.add(
+                typeof mat.userData?.tvtCustomShader === 'string'
+                  ? mat.userData.tvtCustomShader
+                  : mat.uuid,
+              );
+            }
+            const rec = mat as unknown as Record<string, unknown>;
+            for (const slot of PBR_TEXTURE_SLOTS) {
+              const t = rec[slot];
+              if (t instanceof THREE.Texture) uniqueTextures.add(t.uuid);
+            }
+          }
+        }
+      });
+
+      const los = forceDisposed ? { ratio: 1, clear: true } : evaluateHeroLineOfSight();
+      const infoTris = renderer.info.render.triangles;
+      const infoCalls = renderer.info.render.calls;
+
+      if (typeof window !== 'undefined') {
+        window.__TVT_STAGE_METRICS__ = {
+          mode: 'threejs',
+          sceneHasEnvironment: scene.environment !== null,
+          totalTriangles: infoTris > 0 ? infoTris : walkedTris,
+          drawCalls: infoCalls,
+          activeCustomShaders: uniqueShaders.size,
+          pbrTextureCount: uniqueTextures.size,
+          hasShadows: renderer.shadowMap.enabled && hasShadowCaster,
+          hasRaycast: true,
+          renderTier,
+          fpsRolling: snap.displayedFps,
+          frameMsAvg: snap.displayedMs,
+          warmupFramesSkipped: snap.warmupFramesSkipped,
+          heroLineOfSightRatio: los.ratio,
+          heroLineOfSightClear: los.clear,
+          paused: snap.paused,
+          disposed: forceDisposed,
+        };
+      }
+    };
+
+    // ========================================================================
+    // DIRECT 3D RAYCAST + ORBIT + RULE 12 MODIFIER-GATED WHEEL ZOOM
+    // ========================================================================
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const watchHitMeshes: THREE.Object3D[] = [crownHitMesh, ...pusherHitMeshes];
@@ -1702,8 +1936,7 @@ export function TourbillonStage3D({
         : watchHitMeshes;
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0) return null;
-      const id = hits[0].object.userData.interactiveId as InteractiveTargetId | undefined;
-      return id ?? null;
+      return (hits[0].object.userData.interactiveId as InteractiveTargetId | undefined) ?? null;
     };
 
     const updateCursor = (target: InteractiveTargetId | null, activeDrag: DragMode) => {
@@ -1729,24 +1962,18 @@ export function TourbillonStage3D({
       crownWoundDuringDrag = false;
 
       const hit = raycastInteractive(e.clientX, e.clientY);
-      if (hit === 'magnet') {
-        dragMode = 'magnet';
-      } else if (hit === 'crown') {
-        dragMode = 'crown';
-      } else if (hit === 'pusher-top') {
-        dragMode = 'pusher-top';
-      } else if (hit === 'pusher-bottom') {
-        dragMode = 'pusher-bottom';
-      } else {
-        dragMode = 'orbit';
-      }
+      if (hit === 'magnet') dragMode = 'magnet';
+      else if (hit === 'crown') dragMode = 'crown';
+      else if (hit === 'pusher-top') dragMode = 'pusher-top';
+      else if (hit === 'pusher-bottom') dragMode = 'pusher-bottom';
+      else dragMode = 'orbit';
+
       updateCursor(hit, dragMode);
       renderer.domElement.setPointerCapture?.(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
-
       if (dragMode === 'none') {
         const hit = raycastInteractive(e.clientX, e.clientY);
         hoveredTarget = hit;
@@ -1764,9 +1991,8 @@ export function TourbillonStage3D({
 
       if (dragMode === 'orbit') {
         orbitTargetYaw += dx * 0.0085;
-        orbitTargetPitch = Math.max(-1.1, Math.min(1.1, orbitTargetPitch + dy * 0.0075));
+        orbitTargetPitch = Math.max(-0.95, Math.min(0.95, orbitTargetPitch + dy * 0.0075));
       } else if (dragMode === 'crown') {
-        // Dragging vertically directly winds the 3D fluted crown!
         crownGroup.rotation.x -= dy * 0.065;
         crownDragAccumPx += Math.abs(dy);
         if (crownDragAccumPx >= 18) {
@@ -1776,7 +2002,6 @@ export function TourbillonStage3D({
           livePropsRef.current.onDirectCrownWind?.(turns);
         }
       } else if (dragMode === 'magnet') {
-        // Dragging right brings magnet closer (0.5 cm), dragging left pulls away (15.0 cm)
         const currentCm = livePropsRef.current.magnetDistanceCm;
         const deltaCm = -dx * 0.055;
         const nextCm = Math.max(0.5, Math.min(15.0, Number((currentCm + deltaCm).toFixed(2))));
@@ -1805,13 +2030,26 @@ export function TourbillonStage3D({
       }
     };
 
+    // Rule 12: NEVER call e.preventDefault() on bare mouse wheel!
+    // Zoom ONLY when Ctrl, Meta, or Alt modifier is held.
+    const onCanvasWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) {
+        return;
+      }
+      e.preventDefault();
+      const curZoom = livePropsRef.current.zoomScale ?? 1.0;
+      const step = e.deltaY > 0 ? 0.08 : -0.08;
+      const nextZoom = Math.max(0.68, Math.min(1.42, Number((curZoom + step).toFixed(2))));
+      livePropsRef.current.onZoomScaleChange?.(nextZoom);
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerUp);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: false });
 
-    // Reset manual orbit subtly when switching camera presets
     const origSetCamGoal = setCameraGoal;
     sceneUpdaterRef.current.setCameraGoal = (preset, isMagnetLab = false) => {
       orbitTargetYaw = 0;
@@ -1819,59 +2057,96 @@ export function TourbillonStage3D({
       origSetCamGoal(preset, isMagnetLab);
     };
 
-    // IntersectionObserver + visibilitychange GPU Throttle when scrolled off-screen or tab hidden
-    let isVisible = true;
-    let isDisposed = false;
-    let rafId = 0;
-    let lastTimestamp = performance.now();
-    let oscClockSec = 0;
-    let lastPausedReported = false;
-    const fpsSampler = createFpsTelemetrySampler(500);
-    let scheduleOrPause = () => {};
+    // Dirty-guarded resize (Rule 5 & Rule 10)
+    let lastW = -1;
+    let lastH = -1;
+    let lastDpr = -1;
 
-    const io =
-      typeof IntersectionObserver !== 'undefined'
-        ? new IntersectionObserver(
-            (entries) => {
-              isVisible = entries[0]?.isIntersecting ?? true;
-              scheduleOrPause();
-            },
-            { threshold: 0.05 },
-          )
-        : null;
-    io?.observe(container);
-
-    // ResizeObserver for crisp responsive desktop & mobile aspect ratios
     const handleResize = () => {
-      const w = container.clientWidth || 800;
-      const h = container.clientHeight || 560;
+      const w = Math.max(1, Math.floor(container.clientWidth || 960));
+      const h = Math.max(1, Math.floor(container.clientHeight || 600));
+      const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      const dpr = isSoftware ? Math.min(nativeDpr, 0.85) : Math.min(nativeDpr, 2.0);
+      if (w === lastW && h === lastH && dpr === lastDpr) return;
+      lastW = w;
+      lastH = h;
+      lastDpr = dpr;
+
       const aspect = w / h;
       camera.aspect = aspect;
-      camera.fov = aspect < 0.9 ? 44 : 34;
+      camera.fov = aspect < 0.9 ? 52 : 35;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(w, h, false);
+      invalidateShadows();
     };
     handleResize();
-    const ro =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
     ro?.observe(container);
     window.addEventListener('resize', handleResize);
 
-    // 60FPS Real Mechanical Simulation Loop
-    // Seed initial clock time at iconic haute horlogerie 10:10:35 (shows hands symmetrically framing the 6 o'clock tourbillon!)
+    // Lifecycle + Non-Blocking WebGL2 fenceSync + SwiftShader Yielder (Rules 9, 10, 11, 14)
+    let isVisible = true;
+    let isDisposed = false;
+    let rafId = 0;
+    let paceTimerId = 0;
+    let activeFence: WebGLSync | null = null;
+    let lastTimestamp = performance.now();
+    let oscClockSec = 0;
     let simTimeSec = 10 * 3600 + 10 * 60 + 35;
     let smoothExplode = livePropsRef.current.explodeProgress;
+    let smoothRetractCradle = 0;
     let smoothCoilTightness = livePropsRef.current.mainspringCoilTightness;
     let lastReportedTilt = -1;
     let lastAnchorReportMs = 0;
+    let renderedFramesCount = 0;
     const tourbWorldPos = new THREE.Vector3();
+
+    const clearScheduledTick = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (paceTimerId !== 0) {
+        window.clearTimeout(paceTimerId);
+        paceTimerId = 0;
+      }
+    };
+
+    const scheduleNextFrame = () => {
+      if (isDisposed || rafId !== 0 || paceTimerId !== 0) return;
+      if (!shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) return;
+
+      if (isSoftware) {
+        const snap = telemetryGuard.getSnapshot();
+        const delayMs = snap.sampleCount < 2 ? 16 : 85;
+        paceTimerId = window.setTimeout(() => {
+          paceTimerId = 0;
+          if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
+            rafId = window.requestAnimationFrame(animate);
+          }
+        }, delayMs);
+      } else if (renderedFramesCount >= 0) {
+        rafId = window.requestAnimationFrame(animate);
+      }
+    };
 
     const animate = (now: number) => {
       rafId = 0;
       if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
-        fpsSampler.reset();
-        livePropsRef.current.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
         return;
+      }
+
+      // Non-blocking WebGL2 fenceSync guard: never queue another frame if GPU/SwiftShader hasn't retired the last!
+      if (gl2 && activeFence !== null) {
+        const status = gl2.clientWaitSync(activeFence, 0, 0);
+        if (status === gl2.TIMEOUT_EXPIRED) {
+          rafId = window.requestAnimationFrame(animate);
+          return;
+        }
+        gl2.deleteSync(activeFence);
+        activeFence = null;
       }
 
       const dt = clampFrameDelta(now, lastTimestamp, 0.05);
@@ -1884,29 +2159,14 @@ export function TourbillonStage3D({
       oscClockSec += simDt;
       const realOscTime = oscClockSec;
 
-      if (props.movementPaused) {
-        if (!lastPausedReported) {
-          lastPausedReported = true;
-          fpsSampler.reset();
-          props.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
-        }
-      } else {
-        if (lastPausedReported) {
-          lastPausedReported = false;
-          fpsSampler.reset();
-        }
-        const sample = fpsSampler.record(now);
-        if (sample) {
-          props.onFpsTelemetry?.(sample);
-        }
+      if (!props.movementPaused) {
+        telemetryGuard.beginFrame(performance.now());
       }
 
-      // Advance mechanical clock with Time-Warp (1x / 60x / 3600x)
       if (props.powerReserveHours > 0.1 && simDt > 0) {
         simTimeSec += simDt * props.timeWarp;
       }
 
-      // Crown winding momentum decay & visual rotation
       if (pulse.windVelocity > 0.05) {
         const deltaWind = pulse.windVelocity * dt;
         pulse.windingBoostRad += deltaWind;
@@ -1914,25 +2174,16 @@ export function TourbillonStage3D({
         pulse.windVelocity *= Math.pow(0.08, dt);
       }
 
-      // Chronograph pushers physical spring return
-      if (pulse.topPusherDepress > 0.005) {
-        pulse.topPusherDepress *= Math.pow(0.015, dt);
-      } else {
-        pulse.topPusherDepress = 0;
-      }
-      if (pulse.bottomPusherDepress > 0.005) {
-        pulse.bottomPusherDepress *= Math.pow(0.015, dt);
-      } else {
-        pulse.bottomPusherDepress = 0;
-      }
+      pulse.topPusherDepress =
+        pulse.topPusherDepress > 0.005 ? pulse.topPusherDepress * Math.pow(0.015, dt) : 0;
+      pulse.bottomPusherDepress =
+        pulse.bottomPusherDepress > 0.005 ? pulse.bottomPusherDepress * Math.pow(0.015, dt) : 0;
       topPusherPiston.position.x = -pulse.topPusherDepress * 0.11;
       bottomPusherPiston.position.x = -pulse.bottomPusherDepress * 0.11;
 
-      // Smoothly step column wheel
       columnWheelGroup.rotation.z +=
         (pulse.columnWheelStep - columnWheelGroup.rotation.z) * Math.min(1, dt * 12);
 
-      // Compute exact coupled horological kinematics
       const angles = computeMovementAngles({
         calibreId: props.config.calibreId,
         simTimeSec,
@@ -1948,18 +2199,15 @@ export function TourbillonStage3D({
         powerReserveHours: props.powerReserveHours,
       });
 
-      // Switch Hairspring PBR material live (Nivarox Blued Steel vs Iridescent Silicon Spiromax Si)
       const isSilicon = props.hairspringMaterial === 'silicon-spiromax';
       const targetHairspringMat = isSilicon ? siliconHairspringMat : nivaroxHairspringMat;
       if (hairspringMesh.material !== targetHairspringMat) {
         hairspringMesh.material = targetHairspringMat;
       }
 
-      // Apply rotations to 3D horological assemblies + Magnetic Balance Spasm Physics!
       tourbillonCageGroup.rotation.z = angles.tourbillonCageRad;
       const spasm = props.isMagnetized ? props.magneticSpasmIntensity : 0;
       if (spasm > 0.02 && props.powerReserveHours > 0.1) {
-        // Ferromagnetic Nivarox coil-sticking: clipped amplitude + rapid erratic double-beat shudder
         const chaoticBurst =
           Math.sin(realOscTime * 46) * 0.24 +
           Math.sin(realOscTime * 97) * 0.15 +
@@ -1971,20 +2219,16 @@ export function TourbillonStage3D({
         hairspringMesh.scale.set(spasmScale, spasmScale, 1);
         hairspringMesh.rotation.z = Math.sin(realOscTime * 61) * 0.28 * spasm;
         nivaroxHairspringMat.emissive.setHex(0xe11d48);
-        nivaroxHairspringMat.emissiveIntensity = 0.25 + 0.55 * spasm * (0.5 + 0.5 * Math.sin(realOscTime * 16));
+        nivaroxHairspringMat.emissiveIntensity =
+          0.25 + 0.55 * spasm * (0.5 + 0.5 * Math.sin(realOscTime * 16));
       } else {
         balanceWheelGroup.rotation.z = oscAngles.balanceWheelRad;
-        hairspringMesh.scale.set(
-          oscAngles.hairspringScale,
-          oscAngles.hairspringScale,
-          1,
-        );
+        hairspringMesh.scale.set(oscAngles.hairspringScale, oscAngles.hairspringScale, 1);
         hairspringMesh.rotation.z = 0;
         nivaroxHairspringMat.emissiveIntensity = 0;
       }
       escapeWheelMesh.rotation.z = oscAngles.escapeWheelRad;
 
-      // Tourbillon magnetic status aura ring (crimson alarm on magnetized Nivarox; calm emerald shield on Silicon)
       if (props.magnetLabActive && props.isMagnetized) {
         tourbMagneticAuraMat.color.setHex(0xf43f5e);
         tourbMagneticAuraMat.opacity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(realOscTime * 10));
@@ -1994,8 +2238,8 @@ export function TourbillonStage3D({
       } else {
         tourbMagneticAuraMat.opacity = 0;
       }
+      tourbMagneticAuraRing.visible = tourbMagneticAuraMat.opacity > 0.01;
 
-      // Open-worked Barrel & Visibly Coiling 3D Nivaflex Mainspring!
       barrelMesh.rotation.z = angles.mainspringBarrelRad;
       smoothCoilTightness +=
         (props.mainspringCoilTightness - smoothCoilTightness) * Math.min(1, dt * 6.5);
@@ -2017,15 +2261,22 @@ export function TourbillonStage3D({
       chronoMinutesPivot.rotation.z = angles.chronoMinutesRad;
       powerReserveNeedlePivot.rotation.z = angles.powerReserveNeedleRad;
 
-      // Subtle glowing champagne-gold pulse on interactive 3D Crown & Pusher halos
-      const haloPulse = 0.24 + 0.18 * (0.5 + 0.5 * Math.sin(realOscTime * 2.8));
-      crownHaloMat.opacity = hoveredTarget === 'crown' || dragMode === 'crown' ? 0.92 : haloPulse + 0.08;
-      pusherHaloMats['pusher-top'].opacity =
-        hoveredTarget === 'pusher-top' || pulse.topPusherDepress > 0.05 ? 0.92 : haloPulse;
-      pusherHaloMats['pusher-bottom'].opacity =
-        hoveredTarget === 'pusher-bottom' || pulse.bottomPusherDepress > 0.05 ? 0.92 : haloPulse;
+      // Update SuperLumiNovaNightGLSL uniform
+      const activeDial = getDialFinishById(props.config.dialFinishId);
+      lumeShader.update({
+        lumeHex: activeDial.lumeHex,
+        lumeNight: props.lumeNight,
+        timeSec: realOscTime,
+      });
 
-      // Update 3D Sculpted Horseshoe Neodymium Magnet & Animated Cyan Flux Lines
+      const haloPulse = 0.24 + 0.16 * (0.5 + 0.5 * Math.sin(realOscTime * 2.8));
+      crownHaloMat.opacity =
+        hoveredTarget === 'crown' || dragMode === 'crown' ? 0.9 : haloPulse + 0.06;
+      pusherHaloMats['pusher-top'].opacity =
+        hoveredTarget === 'pusher-top' || pulse.topPusherDepress > 0.05 ? 0.9 : haloPulse;
+      pusherHaloMats['pusher-bottom'].opacity =
+        hoveredTarget === 'pusher-bottom' || pulse.bottomPusherDepress > 0.05 ? 0.9 : haloPulse;
+
       magnetAssembly.updateVisuals({
         active: props.magnetLabActive,
         distanceCm: props.magnetDistanceCm,
@@ -2036,18 +2287,20 @@ export function TourbillonStage3D({
         hovered: hoveredTarget === 'magnet' || dragMode === 'magnet',
       });
 
-      // Smooth 7-Layer Exploded Calibre Separation
-      smoothExplode += (props.explodeProgress - smoothExplode) * frameDamping(7.5, dt);
-      layer6Sapphire.position.z = 2.45 * smoothExplode;
-      layer5Bezel.position.z = 1.65 * smoothExplode;
-      layer4Hands.position.z = 0.96 * smoothExplode;
-      layer3SkeletonDial.position.z = 0.42 * smoothExplode;
-      layer2Tourbillon.position.z = -0.06 * smoothExplode;
-      layer1GearTrain.position.z = -0.78 * smoothExplode;
-      layer0Case.position.z = -1.52 * smoothExplode;
+      smoothExplode += (props.explodeProgress - smoothExplode) * frameDamping(18.0, dt);
+      layer6Sapphire.position.z = 2.85 * smoothExplode;
+      layer5Bezel.position.z = 1.98 * smoothExplode;
+      layer4Hands.position.z = 1.18 * smoothExplode;
+      layer3SkeletonDial.position.z = 0.50 * smoothExplode;
+      layer2Tourbillon.position.z = -0.10 * smoothExplode;
+      layer1GearTrain.position.z = -0.95 * smoothExplode;
+      layer0Case.position.z = -1.82 * smoothExplode;
 
-      // Exploded alignment technical rings fade in when separated
       guideRingMat.opacity = smoothExplode > 0.05 ? Math.min(0.32, smoothExplode * 0.36) : 0;
+      guideRingsInstanced.visible = guideRingMat.opacity > 0.01;
+      const showRearBack = props.cameraPreset === 'caseback' || smoothExplode > 0.08;
+      casebackRingMesh.visible = showRearBack;
+      rearCrystal.visible = showRearBack;
       const layerZPositions = [
         layer0Case.position.z - 0.08,
         layer1GearTrain.position.z,
@@ -2057,93 +2310,147 @@ export function TourbillonStage3D({
         layer5Bezel.position.z + 0.06,
         layer6Sapphire.position.z + 0.24,
       ];
-      guideRings[0].position.z =
+      const gz0 =
         props.focusedLayer && props.focusedLayer >= 1 && props.focusedLayer <= 7
           ? layerZPositions[props.focusedLayer - 1]
           : layer6Sapphire.position.z + 0.32;
-      guideRings[1].position.z = layer4Hands.position.z + 0.16;
-      guideRings[2].position.z = layer1GearTrain.position.z - 0.04;
-      guideRings[3].position.z = layer0Case.position.z - 0.12;
+      const gZs = [gz0, layer4Hands.position.z + 0.16, layer1GearTrain.position.z - 0.04, layer0Case.position.z - 0.12];
+      for (let g = 0; g < 4; g += 1) {
+        dummy.position.set(0, 0, gZs[g]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        guideRingsInstanced.setMatrixAt(g, dummy.matrix);
+      }
+      guideRingsInstanced.instanceMatrix.needsUpdate = true;
 
-      // Gentle ambient museum levitation + smooth frame-rate-independent orbit drag damping
+      // Grounded orbit rotation (zero mid-air bobbing!)
       const orbitAlpha = frameDamping(8.0, dt);
       orbitYaw += (orbitTargetYaw - orbitYaw) * orbitAlpha;
       orbitPitch += (orbitTargetPitch - orbitPitch) * orbitAlpha;
-      const isManualDrag = dragMode !== 'none';
-      const calmAmbient = isManualDrag || reducedMotion || props.movementPaused;
-      const idleSway = calmAmbient ? 0 : Math.sin(realOscTime * 0.55) * 0.045;
-      watchRoot.rotation.y = orbitYaw + idleSway;
-      watchRoot.rotation.x = orbitPitch + (calmAmbient ? 0 : Math.cos(realOscTime * 0.45) * 0.018);
+      const subtleTurn =
+        dragMode !== 'none' || reducedMotion || props.movementPaused
+          ? 0
+          : Math.sin(realOscTime * 0.42) * 0.024;
+      watchRoot.rotation.y = orbitYaw + subtleTurn;
+      watchRoot.rotation.x = orbitPitch;
 
-      // Report gravity tilt angle (0..90 deg) when user orbits the watch
-      const tiltDeg = Math.round(
-        Math.min(90, (Math.hypot(orbitYaw, orbitPitch) / 1.1) * 90),
-      );
+      // Smoothly retract cradle only when viewing Exhibition Back or deep Exploded Calibre
+      const targetRetract =
+        props.cameraPreset === 'caseback' ? 1.0 : Math.min(1.0, Math.max(0, (smoothExplode - 0.18) * 1.4));
+      smoothRetractCradle += (targetRetract - smoothRetractCradle) * frameDamping(7.0, dt);
+      strapPadsInstanced.visible = props.cameraPreset !== 'caseback' && smoothExplode < 0.35;
+      claspMesh.visible = strapPadsInstanced.visible;
+      if (!strapPadsInstanced.visible) {
+        strapStitchesInstanced.visible = false;
+        braceletMidLinksInstanced.visible = false;
+      } else {
+        const isBracelet = getStrapById(props.config.strapId).style === 'bracelet';
+        strapStitchesInstanced.visible = !isBracelet;
+        braceletMidLinksInstanced.visible = isBracelet;
+      }
+
+      benchAssembly.update({
+        retractCradle: smoothRetractCradle,
+        orbitYaw: watchRoot.rotation.y,
+        orbitPitch: watchRoot.rotation.x,
+        timeSec: realOscTime,
+        fluxGauss: props.magneticFluxGauss,
+        isMagnetized: props.isMagnetized,
+        lumeNight: props.lumeNight,
+        daylightSalon: props.daylightSalon,
+      });
+
+      const tiltDeg = Math.round(Math.min(90, (Math.hypot(orbitYaw, orbitPitch) / 1.1) * 90));
       if (Math.abs(tiltDeg - lastReportedTilt) >= 3) {
         lastReportedTilt = tiltDeg;
         props.onGravityTiltChange?.(tiltDeg);
       }
 
-      // Smooth frame-rate-independent camera transition across all 7 macro presets + Magnet Lab view
-      const camAlpha = frameDamping(5.2, dt);
-      camera.position.lerp(camGoal.pos, camAlpha);
+      // Smooth camera transition + modifier zoomScale
+      const camAlpha = frameDamping(16.0, dt);
+      const zScale = Math.max(0.68, Math.min(1.42, props.zoomScale ?? 1.0));
+      camDesiredPos.copy(camGoal.pos).sub(camGoal.look).multiplyScalar(zScale).add(camGoal.look);
+      camera.position.lerp(camDesiredPos, camAlpha);
       camCurrentLook.lerp(camGoal.look, camAlpha);
       camera.lookAt(camCurrentLook);
 
       renderer.render(scene, camera);
 
-      // Periodically project 6 o'clock Tourbillon world center to 2D CSS coords (for 10x Loupe snap target!)
-      if (props.onTourbillonAnchorUpdate && now - lastAnchorReportMs > 180) {
+      // Synchronous 10x Loupe 2D drawImage right while backbuffer is valid (Rule 10!)
+      props.postRenderHookRef?.current?.();
+
+      if (gl2) {
+        activeFence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl2.flush();
+      }
+
+      if (!props.movementPaused) {
+        const recorded = telemetryGuard.endFrame(performance.now());
+        if (recorded) {
+          renderedFramesCount += 1;
+          const snap = telemetryGuard.getSnapshot();
+          if (snap.totalFramesRecorded <= 12 || snap.totalFramesRecorded % 6 === 0) {
+            publishRuntimeTelemetry(false);
+          }
+        }
+      }
+
+      if (props.onTourbillonAnchorUpdate && now - lastAnchorReportMs > 220) {
         lastAnchorReportMs = now;
         tourbillonAnchor.getWorldPosition(tourbWorldPos);
         tourbWorldPos.project(camera);
-        const w = container.clientWidth || 800;
-        const h = container.clientHeight || 560;
+        const w = container.clientWidth || 960;
+        const h = container.clientHeight || 600;
         props.onTourbillonAnchorUpdate({
           x: (tourbWorldPos.x * 0.5 + 0.5) * w,
           y: (-tourbWorldPos.y * 0.5 + 0.5) * h,
         });
       }
 
-      if (!isDisposed && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
-        rafId = window.requestAnimationFrame(animate);
-      }
+      scheduleNextFrame();
     };
 
-    scheduleOrPause = () => {
+    const syncSchedule = () => {
       if (isDisposed) return;
       if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
-        if (rafId === 0) {
-          lastTimestamp = performance.now();
-          fpsSampler.reset();
-          lastPausedReported = false;
-          rafId = window.requestAnimationFrame(animate);
-        }
+        lastTimestamp = performance.now();
+        scheduleNextFrame();
       } else {
-        if (rafId !== 0) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
-        fpsSampler.reset();
-        livePropsRef.current.onFpsTelemetry?.({ fps: 0, frameMs: 0, paused: true });
+        clearScheduledTick();
       }
     };
 
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+              syncSchedule();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(container);
+
     const onVisibilityChange = () => {
-      scheduleOrPause();
+      syncSchedule();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
-    // Render immediate first frame so initial screenshot is sharp even before next RAF
+    // Render crisp initial frame immediately on mount
     renderer.render(scene, camera);
-    scheduleOrPause();
+    isMountedReady = true;
+    syncSchedule();
 
     return () => {
       isDisposed = true;
-      if (rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
+      clearScheduledTick();
+      if (gl2 && activeFence !== null) {
+        gl2.deleteSync(activeFence);
+        activeFence = null;
       }
+
       document.removeEventListener('visibilitychange', onVisibilityChange);
       io?.disconnect();
       ro?.disconnect();
@@ -2153,10 +2460,13 @@ export function TourbillonStage3D({
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('wheel', onCanvasWheel);
 
       livePropsRef.current.onCanvasReady?.(null);
       sceneUpdaterRef.current = null;
       magnetAssembly.dispose();
+      benchAssembly.dispose();
+      coveDome.dispose();
 
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -2170,14 +2480,19 @@ export function TourbillonStage3D({
       });
       nivaroxHairspringMat.dispose();
       siliconHairspringMat.dispose();
+      cotesShader.material.dispose();
+      sapphireShader.material.dispose();
+      lumeShader.material.dispose();
       casebackTexture?.dispose();
       genevaTex.dispose();
       forgedCarbonTex.dispose();
       leatherBumpTex.dispose();
       envMap.dispose();
+      telemetryGuard.dispose();
+      publishRuntimeTelemetry(true);
       renderer.dispose();
     };
-  }, []);
+  }, [fpsTextRef]);
 
   if (webglError) {
     return (
@@ -2200,7 +2515,7 @@ export function TourbillonStage3D({
     <div
       ref={containerRef}
       className="h-full w-full cursor-grab select-none active:cursor-grabbing"
-      aria-label="Interactive 3D Swiss Mechanical Tourbillon Watch"
+      aria-label="Interactive 3D Swiss Mechanical Tourbillon Watch on Geneva Master-Watchmaker Walnut Bench"
     />
   );
 }

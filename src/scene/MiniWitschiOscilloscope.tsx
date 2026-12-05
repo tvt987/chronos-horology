@@ -227,7 +227,7 @@ export function MiniWitschiOscilloscope({
   return (
     <div
       data-testid="magnet-witschi-hud"
-      className={`pointer-events-auto rounded-[2px] border backdrop-blur-md transition ${
+      className={`pointer-events-auto rounded-[2px] border transition ${
         isMagnetized
           ? 'border-[#f43f5e]/85 bg-[#19060d]/92 shadow-[0_12px_32px_rgba(225,29,72,0.32)]'
           : 'border-[#b58931]/65 bg-[#061811]/92 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'

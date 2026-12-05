@@ -407,7 +407,7 @@ export function ChronometerLab({
                       }`}
                     />
                   </div>
-                  <p className="mt-1 truncate text-xs text-[var(--ink-secondary)]">
+                  <p className="mt-1 break-words text-xs leading-snug text-[var(--ink-secondary)]">
                     {language === 'vi' ? pos.labelVi : pos.labelEn}
                   </p>
                   <div className="mt-2 flex items-baseline justify-between font-mono-tech">

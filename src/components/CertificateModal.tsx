@@ -65,7 +65,7 @@ export function CertificateModal({
       role="dialog"
       aria-modal="true"
       aria-label={copy.certTitle}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061610]/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061610]/88 p-4"
     >
       <div className="print-certificate-sheet relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-[3px] border border-[#b58931]/70 bg-[#f7f3eb] p-5 text-[#171513] shadow-2xl sm:p-7">
         {/* Top Action Bar (Hidden in Print) */}

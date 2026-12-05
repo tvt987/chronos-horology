@@ -55,11 +55,12 @@ export function createCasebackTexture(
   const cy = size / 2;
 
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
+    ctx.scale(0.5, 0.5);
     ctx.clearRect(0, 0, size, size);
 
     // Outer metallic brushed caseback ring

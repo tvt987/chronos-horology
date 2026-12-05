@@ -7,16 +7,35 @@ public interface ICoscTimegrapherEngine
 {
     CoscAuditSummary ComputeSixPositionCoscAudit(string calibreId, double powerReserveHours, int temperatureC = 23);
     TimegrapherLabResponse EvaluateTimegrapher(TimegrapherLabRequest request);
+    MovementKinematicsSnapshot EvaluateTimeWarpedKinematics(MovementKinematicsRequest request);
+    double ComputeAcousticImpulseMagnitude(double beatPhaseNorm, double amplitudeDeg);
+    double ComputeAcousticImpulseEnvelope(double beatPhaseNorm, double amplitudeDeg);
 }
 
 public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
 {
-    private const double CoscRateMin = -4.0;
-    private const double CoscRateMax = 6.0;
+    public const double TourbillonPeriodSec = 60.0;
+    public const double FourthWheelPeriodSec = 60.0;
+    public const double ThirdWheelPeriodSec = 450.0;
+    public const double CenterWheelPeriodSec = 3600.0;
+    public const double HourWheelPeriodSec = 43200.0;
+    public const double BarrelPeriodSec = 21600.0;
+    public const int EscapeWheelTeeth = 15;
+
+    public const double WitschiUnlockingPhase = 0.14;
+    public const double WitschiPalletImpulsePhase = 0.24;
+    public const double WitschiEscapeDropPhase = 0.36;
+    public const double WitschiUnlockingGain = 0.58;
+    public const double WitschiPalletImpulseGain = 1.0;
+    public const double WitschiEscapeDropGain = 0.42;
+
+    public const double CoscRateMin = -4.0;
+    public const double CoscRateMax = 6.0;
     private const double CoscAmpMin = 240.0;
     private const double CoscAmpMax = 315.0;
     private const double CoscBeatErrorMax = 0.6;
     private const double NominalLiftAngleDeg = 52.0;
+    private const double TwoPi = Math.PI * 2.0;
 
     private sealed record CoscPositionDef(string Id, string Label, string Orientation, double PoiseOffset);
 
@@ -40,6 +59,14 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
 
     private static double Clamp(double value, double min, double max) =>
         Math.Min(max, Math.Max(min, value));
+
+    private static double RoundHalfAway(double value, int decimals)
+    {
+        if (value == 0.0 || !double.IsFinite(value)) return 0.0;
+        var factor = Math.Pow(10.0, decimals);
+        var sign = value < 0.0 ? -1.0 : 1.0;
+        return (sign * Math.Round(Math.Abs(value) * factor + 1e-11, 0, MidpointRounding.AwayFromZero)) / factor;
+    }
 
     private static double ComputeTorqueRatio(double reserveRatio)
     {
@@ -65,7 +92,7 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
         if (torqueRatio <= 0.01) return 0.0;
         var verticalPenalty = orientation == "vertical" ? (calibre.HasTourbillon ? 9.0 : 24.0) : 0.0;
         var amp = calibre.NominalAmplitudeDeg * (0.48 + 0.52 * torqueRatio) - verticalPenalty;
-        return Math.Round(Clamp(amp, 0.0, 325.0), 1);
+        return RoundHalfAway(Clamp(amp, 0.0, 325.0), 1);
     }
 
     private static CalibreSpec ResolveCalibreOrThrow(string? calibreId)
@@ -103,11 +130,11 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
         foreach (var pos in SixPositions)
         {
             var amp = ComputeBalanceAmplitudeDeg(calibre, reserveRatio, pos.Orientation);
-            var rate = Math.Round(
+            var rate = RoundHalfAway(
                 calibre.BaseRateSecPerDay + pos.PoiseOffset * poiseScale + thermalDelta + lowTorqueShift,
                 2
             );
-            var beatErr = Math.Round(
+            var beatErr = RoundHalfAway(
                 calibre.BaseBeatErrorMs + (pos.Orientation == "vertical" ? 0.04 : 0.0) + (reserveRatio < 0.15 ? 0.14 : 0.0),
                 2
             );
@@ -115,19 +142,19 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
             positionResults.Add(new CoscPositionAudit(pos.Id, pos.Label, pos.Orientation, rate, amp, beatErr, pass));
         }
 
-        var meanDailyRate = Math.Round(positionResults.Average(p => p.RateSecPerDay), 2);
-        var meanVariation = Math.Round(positionResults.Average(p => Math.Abs(p.RateSecPerDay - meanDailyRate)), 2);
-        var greatestVariation = Math.Round(
+        var meanDailyRate = RoundHalfAway(positionResults.Average(p => p.RateSecPerDay), 2);
+        var meanVariation = RoundHalfAway(positionResults.Average(p => Math.Abs(p.RateSecPerDay - meanDailyRate)), 2);
+        var greatestVariation = RoundHalfAway(
             positionResults.Max(p => p.RateSecPerDay) - positionResults.Min(p => p.RateSecPerDay),
             2
         );
 
         var horizMean = positionResults.Where(p => p.Orientation == "horizontal").Average(p => p.RateSecPerDay);
         var vertMean = positionResults.Where(p => p.Orientation == "vertical").Average(p => p.RateSecPerDay);
-        var vhDiff = Math.Round(vertMean - horizMean, 2);
+        var vhDiff = RoundHalfAway(vertMean - horizMean, 2);
 
-        var avgAmp = Math.Round(positionResults.Average(p => p.AmplitudeDeg), 1);
-        var maxBeatErr = Math.Round(positionResults.Max(p => p.BeatErrorMs), 2);
+        var avgAmp = RoundHalfAway(positionResults.Average(p => p.AmplitudeDeg), 1);
+        var maxBeatErr = RoundHalfAway(positionResults.Max(p => p.BeatErrorMs), 2);
 
         var certified = avgAmp >= 220.0
             && meanDailyRate >= CoscRateMin && meanDailyRate <= CoscRateMax
@@ -139,8 +166,8 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
         return new CoscAuditSummary(
             CalibreCode: calibre.Code,
             TemperatureC: temperatureC,
-            PowerReserveHours: Math.Round(clampedReserve, 1),
-            PowerReservePct: Math.Round(reserveRatio * 100.0, 1),
+            PowerReserveHours: RoundHalfAway(clampedReserve, 1),
+            PowerReservePct: RoundHalfAway(reserveRatio * 100.0, 1),
             MeanDailyRate: meanDailyRate,
             MeanVariation: meanVariation,
             GreatestVariation: greatestVariation,
@@ -163,9 +190,9 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
             throw new ArgumentException($"Unknown timegrapher position '{request.Position}'. Supported: DU, CD, H6.", nameof(request));
         }
 
-        var regulator = Math.Round(Clamp(request.RegulatorOffsetSecPerDay, -15.0, 15.0), 2);
-        var beatError = Math.Round(Clamp(request.BeatErrorMs, 0.0, 0.8), 2);
-        var liftAngle = Math.Round(Clamp(request.LiftAngleDeg, 48.0, 55.0), 1);
+        var regulator = RoundHalfAway(Clamp(request.RegulatorOffsetSecPerDay, -15.0, 15.0), 2);
+        var beatError = RoundHalfAway(Clamp(request.BeatErrorMs, 0.0, 0.8), 2);
+        var liftAngle = RoundHalfAway(Clamp(request.LiftAngleDeg, 48.0, 55.0), 1);
         var clampedReserve = Clamp(request.PowerReserveHours, 0.0, calibre.PowerReserveHours);
         var reserveRatio = clampedReserve / calibre.PowerReserveHours;
 
@@ -175,7 +202,7 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
         var rawAmp = reserveRatio <= 0.005
             ? 0.0
             : baseAmp + liftCorrection - beatLoss - (posMeta.Orientation == "vertical" ? posMeta.VerticalPenalty * 0.25 : 0.0);
-        var amplitude = Math.Round(Clamp(rawAmp, 0.0, 315.0), 1);
+        var amplitude = RoundHalfAway(Clamp(rawAmp, 0.0, 315.0), 1);
 
         var thermalCoeff = calibre.Id.Equals("rattrapante", StringComparison.OrdinalIgnoreCase) ? 0.032 : 0.048;
         var thermalDelta = (request.TemperatureC - 23) * thermalCoeff;
@@ -187,14 +214,14 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
                 ? -((240.0 - amplitude) * 0.075)
                 : (reserveRatio - 0.65) * 0.75;
 
-        var effectiveRate = Math.Round(
+        var effectiveRate = RoundHalfAway(
             calibre.BaseRateSecPerDay + regulator + poiseDelta + thermalDelta + isochronism,
             2
         );
 
-        var beatPeriodMs = Math.Round(1000.0 / (calibre.FrequencyHz * 2.0), 1);
-        var slopePxPerSec = Math.Round(effectiveRate * 1.45, 2);
-        var lineSeparationPx = Math.Round(beatError * 24.0, 2);
+        var beatPeriodMs = RoundHalfAway(1000.0 / (calibre.FrequencyHz * 2.0), 1);
+        var slopePxPerSec = RoundHalfAway(effectiveRate * 1.45, 2);
+        var lineSeparationPx = RoundHalfAway(beatError * 24.0, 2);
 
         var ratePass = effectiveRate >= CoscRateMin && effectiveRate <= CoscRateMax;
         var ampPass = amplitude >= CoscAmpMin && amplitude <= CoscAmpMax;
@@ -229,5 +256,96 @@ public sealed class CoscTimegrapherEngine : ICoscTimegrapherEngine
             GradeLabel: gradeLabel,
             SixPositionAudit: sixPosAudit
         );
+    }
+
+    public MovementKinematicsSnapshot EvaluateTimeWarpedKinematics(MovementKinematicsRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var calibre = ResolveCalibreOrThrow(request.CalibreId);
+        if (request.TimeWarp is not (1 or 60 or 3600))
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "TimeWarp must be 1, 60, or 3600.");
+        }
+
+        var reserveRatio = Clamp(request.PowerReserveHours / calibre.PowerReserveHours, 0.0, 1.0);
+        var isRunning = reserveRatio > 0.005;
+        var safeWallSec = Math.Max(0.0, request.WallClockSec);
+        var effectiveGearSimSec = isRunning ? safeWallSec * request.TimeWarp : 0.0;
+
+        var tourbillonCageRad = -(effectiveGearSimSec / TourbillonPeriodSec) * TwoPi;
+        var fourthWheelRad = -(effectiveGearSimSec / FourthWheelPeriodSec) * TwoPi;
+        var thirdWheelRad = +(effectiveGearSimSec / ThirdWheelPeriodSec) * TwoPi;
+        var centerWheelRad = -(effectiveGearSimSec / CenterWheelPeriodSec) * TwoPi;
+        var hourWheelUnwrappedRad = -(effectiveGearSimSec / HourWheelPeriodSec) * TwoPi;
+        var hourHandRad = -((effectiveGearSimSec % HourWheelPeriodSec) / HourWheelPeriodSec) * TwoPi;
+        var minuteHandRad = -((effectiveGearSimSec % CenterWheelPeriodSec) / CenterWheelPeriodSec) * TwoPi;
+        var mainspringBarrelRad = +(effectiveGearSimSec / BarrelPeriodSec) * TwoPi + request.WindingBoostRad;
+
+        var oscTimeSec = isRunning ? safeWallSec : 0.0;
+        var ampDeg = ComputeBalanceAmplitudeDeg(calibre, reserveRatio, "horizontal");
+        var visualSwingRad = isRunning ? (ampDeg / 300.0) * Math.PI * 0.58 : 0.0;
+        var balancePhase = TwoPi * calibre.FrequencyHz * oscTimeSec;
+        var balanceWheelRad = visualSwingRad * Math.Sin(balancePhase);
+        var hairspringScale = 1.0 + 0.055 * Math.Sin(balancePhase);
+        var escapeWheelRad = -(oscTimeSec * (calibre.FrequencyHz / EscapeWheelTeeth)) * TwoPi;
+
+        return new MovementKinematicsSnapshot(
+            CalibreId: calibre.Id,
+            WallClockSec: safeWallSec,
+            TimeWarp: request.TimeWarp,
+            EffectiveGearSimSec: effectiveGearSimSec,
+            ClampedBalanceFrequencyHz: isRunning ? calibre.FrequencyHz : 0.0,
+            ClampedBalanceFrequencyVph: isRunning ? calibre.FrequencyVph : 0,
+            TourbillonCageRad: Math.Round(tourbillonCageRad, 6, MidpointRounding.AwayFromZero),
+            FourthWheelRad: Math.Round(fourthWheelRad, 6, MidpointRounding.AwayFromZero),
+            ThirdWheelRad: Math.Round(thirdWheelRad, 6, MidpointRounding.AwayFromZero),
+            CenterWheelRad: Math.Round(centerWheelRad, 6, MidpointRounding.AwayFromZero),
+            HourWheelUnwrappedRad: Math.Round(hourWheelUnwrappedRad, 6, MidpointRounding.AwayFromZero),
+            HourHandRad: Math.Round(hourHandRad, 6, MidpointRounding.AwayFromZero),
+            MinuteHandRad: Math.Round(minuteHandRad, 6, MidpointRounding.AwayFromZero),
+            MainspringBarrelRad: mainspringBarrelRad == 0.0 ? 0.0 : Math.Round(mainspringBarrelRad, 6, MidpointRounding.AwayFromZero),
+            BalanceWheelRad: Math.Round(balanceWheelRad, 6, MidpointRounding.AwayFromZero),
+            HairspringScale: Math.Round(hairspringScale, 6, MidpointRounding.AwayFromZero),
+            EscapeWheelRad: Math.Round(escapeWheelRad, 6, MidpointRounding.AwayFromZero)
+        );
+    }
+
+    public double ComputeAcousticImpulseMagnitude(double beatPhaseNorm, double amplitudeDeg)
+    {
+        if (amplitudeDeg <= 1.0) return 0.0;
+        var p = ((beatPhaseNorm % 1.0) + 1.0) % 1.0;
+        var ampScale = Clamp(amplitudeDeg / 300.0, 0.2, 1.1);
+
+        static double Gaussian(double phase, double center, double width, double height)
+        {
+            var d = (phase - center) / width;
+            return height * Math.Exp(-0.5 * d * d);
+        }
+
+        var unlock = Gaussian(p, WitschiUnlockingPhase, 0.016, WitschiUnlockingGain);
+        var impulse = Gaussian(p, WitschiPalletImpulsePhase, 0.022, WitschiPalletImpulseGain);
+        var drop = Gaussian(p, WitschiEscapeDropPhase, 0.018, WitschiEscapeDropGain);
+
+        return Math.Round((unlock + impulse + drop) * ampScale, 4, MidpointRounding.AwayFromZero);
+    }
+
+    public double ComputeAcousticImpulseEnvelope(double beatPhaseNorm, double amplitudeDeg)
+    {
+        if (amplitudeDeg <= 1.0) return 0.0;
+        var p = ((beatPhaseNorm % 1.0) + 1.0) % 1.0;
+        var ampScale = Clamp(amplitudeDeg / 300.0, 0.2, 1.1);
+
+        static double Gaussian(double phase, double center, double width, double height)
+        {
+            var d = (phase - center) / width;
+            return height * Math.Exp(-0.5 * d * d);
+        }
+
+        var unlock = Gaussian(p, WitschiUnlockingPhase, 0.016, WitschiUnlockingGain);
+        var impulse = Gaussian(p, WitschiPalletImpulsePhase, 0.022, WitschiPalletImpulseGain);
+        var drop = Gaussian(p, WitschiEscapeDropPhase, 0.018, WitschiEscapeDropGain);
+        var carrier = Math.Sin(p * Math.PI * 52.0);
+
+        return Math.Round((unlock + impulse + drop) * ampScale * carrier, 4, MidpointRounding.AwayFromZero);
     }
 }

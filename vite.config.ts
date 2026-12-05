@@ -7,32 +7,63 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     sourcemap: false,
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 750,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) {
-            return 'three';
-          }
+          const n = id.split('\\').join('/');
+
           if (
-            id.includes('node_modules/react-dom') ||
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/scheduler')
+            n.includes('node_modules/three') ||
+            n.includes('/src/scene/') ||
+            n.includes('/src/engines/watchmakerBenchEngine') ||
+            n.includes('/src/utils/clientPerfTelemetryGuard')
+          ) {
+            return 'three-stage';
+          }
+
+          if (
+            n.includes('/src/components/WorkbenchDeep') ||
+            n.includes('/src/components/WatchmakerTimegrapher') ||
+            n.includes('/src/components/ChronometerLab') ||
+            n.includes('/src/components/IsochronismTorqueLab') ||
+            n.includes('/src/components/AuctionProvenancePanel') ||
+            n.includes('/src/components/CalibreSpecsSection') ||
+            n.includes('/src/engines/isochronismEngine') ||
+            n.includes('/src/engines/auctionProvenanceEngine')
+          ) {
+            return 'workbench-deep';
+          }
+
+          if (
+            n.includes('node_modules/qrcode') ||
+            n.includes('node_modules/dijkstrajs') ||
+            n.includes('/src/engines/vietQr') ||
+            n.includes('/src/components/QrSvg') ||
+            n.includes('/src/components/CertificateModal') ||
+            n.includes('/src/components/CheckoutModal')
+          ) {
+            return 'modals-qr';
+          }
+
+          if (
+            n.includes('node_modules/react-dom') ||
+            n.includes('node_modules/react/') ||
+            n.includes('node_modules/scheduler') ||
+            n.includes('preload-helper') ||
+            n.includes('commonjsHelpers') ||
+            n.includes('/src/data/') ||
+            n.includes('/src/audio/') ||
+            n.includes('/src/components/Icons') ||
+            n.includes('/src/utils/studioMotion') ||
+            n.includes('/src/engines/horologyEngine') ||
+            n.includes('/src/engines/boutiqueEngine') ||
+            n.includes('/src/engines/timegrapherEngine') ||
+            n.includes('/src/engines/escapementSynth')
           ) {
             return 'react';
           }
-          if (id.includes('node_modules/qrcode')) {
-            return 'qrcode';
-          }
-          if (
-            (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) &&
-            !id.includes('vietQr') &&
-            !id.includes('isochronismEngine') &&
-            !id.includes('auctionProvenanceEngine') &&
-            !id.includes('watchmakerBenchEngine')
-          ) {
-            return 'engines';
-          }
+
           return undefined;
         },
       },

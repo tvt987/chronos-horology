@@ -1,0 +1,985 @@
+{
+  "schemaVersion": "1.0.0",
+  "authority": "ADR-001 Procedural Tourbillon Gear Kinematics & ISO 3159 COSC Chronometry",
+  "gearTrainSpecification": {
+    "escapeWheelTeeth": 15,
+    "elements": [
+      {
+        "id": "tourbillon",
+        "label": "Flying Tourbillon Cage",
+        "periodSec": 60,
+        "direction": "-Z",
+        "sign": -1,
+        "ratioNote": "1 rev / 60s"
+      },
+      {
+        "id": "fourthWheel",
+        "label": "Fourth Wheel",
+        "periodSec": 60,
+        "direction": "-Z",
+        "sign": -1,
+        "ratioNote": "1:1 with Tourbillon"
+      },
+      {
+        "id": "thirdWheel",
+        "label": "Third Wheel",
+        "periodSec": 450,
+        "direction": "+Z",
+        "sign": 1,
+        "ratioNote": "7.5:1 reduction"
+      },
+      {
+        "id": "centerWheel",
+        "label": "Center Wheel",
+        "periodSec": 3600,
+        "direction": "-Z",
+        "sign": -1,
+        "ratioNote": "8.0:1 reduction"
+      },
+      {
+        "id": "hourWheel",
+        "label": "Hour Wheel",
+        "periodSec": 43200,
+        "direction": "-Z",
+        "sign": -1,
+        "ratioNote": "12.0:1 reduction"
+      },
+      {
+        "id": "mainspringBarrel",
+        "label": "Mainspring Barrel",
+        "periodSec": 21600,
+        "direction": "+Z",
+        "sign": 1,
+        "ratioNote": "6h per barrel turn"
+      }
+    ]
+  },
+  "coscIso3159Corridor": {
+    "minDailyRateSecPerDay": -4.0,
+    "maxDailyRateSecPerDay": 6.0,
+    "maxMeanVariationSecPerDay": 2.0,
+    "maxGreatestVariationSecPerDay": 5.0,
+    "minVhDiffSecPerDay": -6.0,
+    "maxVhDiffSecPerDay": 8.0,
+    "minCertifiedAmplitudeDeg": 220.0,
+    "maxBeatErrorMs": 0.6
+  },
+  "witschiImpulseMarkers": {
+    "unlockingPhase": 0.14,
+    "palletImpulsePhase": 0.24,
+    "escapeDropPhase": 0.36,
+    "unlockingGain": 0.58,
+    "palletImpulseGain": 1.0,
+    "escapeDropGain": 0.42,
+    "samples": [
+      {
+        "phase": 0.05,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.14,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.58,
+        "expectedEnvelope": -0.4469
+      },
+      {
+        "phase": 0.19,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.08,
+        "expectedEnvelope": -0.0294
+      },
+      {
+        "phase": 0.24,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 1.0,
+        "expectedEnvelope": 0.998
+      },
+      {
+        "phase": 0.3,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.0259,
+        "expectedEnvelope": -0.0246
+      },
+      {
+        "phase": 0.36,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.42,
+        "expectedEnvelope": 0.3236
+      },
+      {
+        "phase": 0.65,
+        "amplitudeDeg": 300.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": -0.0
+      },
+      {
+        "phase": 0.05,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.14,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.522,
+        "expectedEnvelope": -0.4022
+      },
+      {
+        "phase": 0.19,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.072,
+        "expectedEnvelope": -0.0265
+      },
+      {
+        "phase": 0.24,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.9,
+        "expectedEnvelope": 0.8982
+      },
+      {
+        "phase": 0.3,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.0233,
+        "expectedEnvelope": -0.0222
+      },
+      {
+        "phase": 0.36,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.378,
+        "expectedEnvelope": 0.2913
+      },
+      {
+        "phase": 0.65,
+        "amplitudeDeg": 270.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": -0.0
+      },
+      {
+        "phase": 0.05,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.14,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.19,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.24,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.3,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.36,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      },
+      {
+        "phase": 0.65,
+        "amplitudeDeg": 0.0,
+        "expectedMagnitude": 0.0,
+        "expectedEnvelope": 0.0
+      }
+    ]
+  },
+  "kinematicsAndTimeWarpVectors": [
+    {
+      "calibreId": "t01",
+      "wallClockSec": 15.0,
+      "timeWarp": 1,
+      "powerReserveHours": 64.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 15.0,
+        "clampedBalanceFrequencyHz": 4.0,
+        "clampedBalanceFrequencyVph": 28800,
+        "tourbillonCageRad": -1.570796,
+        "fourthWheelRad": -1.570796,
+        "thirdWheelRad": 0.20944,
+        "centerWheelRad": -0.02618,
+        "hourWheelUnwrappedRad": -0.002182,
+        "hourHandRad": -0.002182,
+        "minuteHandRad": -0.02618,
+        "mainspringBarrelRad": 0.004363,
+        "balanceWheelRad": -0.0,
+        "hairspringScale": 1.0,
+        "escapeWheelRad": -25.132741
+      }
+    },
+    {
+      "calibreId": "t01",
+      "wallClockSec": 60.0,
+      "timeWarp": 1,
+      "powerReserveHours": 72.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 60.0,
+        "clampedBalanceFrequencyHz": 4.0,
+        "clampedBalanceFrequencyVph": 28800,
+        "tourbillonCageRad": -6.283185,
+        "fourthWheelRad": -6.283185,
+        "thirdWheelRad": 0.837758,
+        "centerWheelRad": -0.10472,
+        "hourWheelUnwrappedRad": -0.008727,
+        "hourHandRad": -0.008727,
+        "minuteHandRad": -0.10472,
+        "mainspringBarrelRad": 0.017453,
+        "balanceWheelRad": -0.0,
+        "hairspringScale": 1.0,
+        "escapeWheelRad": -100.530965
+      }
+    },
+    {
+      "calibreId": "t01",
+      "wallClockSec": 1.0625,
+      "timeWarp": 60,
+      "powerReserveHours": 72.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 63.75,
+        "clampedBalanceFrequencyHz": 4.0,
+        "clampedBalanceFrequencyVph": 28800,
+        "tourbillonCageRad": -6.675884,
+        "fourthWheelRad": -6.675884,
+        "thirdWheelRad": 0.890118,
+        "centerWheelRad": -0.111265,
+        "hourWheelUnwrappedRad": -0.009272,
+        "hourHandRad": -0.009272,
+        "minuteHandRad": -0.111265,
+        "mainspringBarrelRad": 0.018544,
+        "balanceWheelRad": 1.837915,
+        "hairspringScale": 1.055,
+        "escapeWheelRad": -1.780236
+      }
+    },
+    {
+      "calibreId": "t01",
+      "wallClockSec": 1.0625,
+      "timeWarp": 3600,
+      "powerReserveHours": 72.0,
+      "windingBoostRad": 1.25,
+      "expected": {
+        "effectiveGearSimSec": 3825.0,
+        "clampedBalanceFrequencyHz": 4.0,
+        "clampedBalanceFrequencyVph": 28800,
+        "tourbillonCageRad": -400.553063,
+        "fourthWheelRad": -400.553063,
+        "thirdWheelRad": 53.407075,
+        "centerWheelRad": -6.675884,
+        "hourWheelUnwrappedRad": -0.556324,
+        "hourHandRad": -0.556324,
+        "minuteHandRad": -0.392699,
+        "mainspringBarrelRad": 2.362647,
+        "balanceWheelRad": 1.837915,
+        "hairspringScale": 1.055,
+        "escapeWheelRad": -1.780236
+      }
+    },
+    {
+      "calibreId": "rattrapante",
+      "wallClockSec": 0.05,
+      "timeWarp": 1,
+      "powerReserveHours": 60.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 0.05,
+        "clampedBalanceFrequencyHz": 5.0,
+        "clampedBalanceFrequencyVph": 36000,
+        "tourbillonCageRad": -0.005236,
+        "fourthWheelRad": -0.005236,
+        "thirdWheelRad": 0.000698,
+        "centerWheelRad": -8.7e-05,
+        "hourWheelUnwrappedRad": -7e-06,
+        "hourHandRad": -7e-06,
+        "minuteHandRad": -8.7e-05,
+        "mainspringBarrelRad": 1.5e-05,
+        "balanceWheelRad": 1.761386,
+        "hairspringScale": 1.055,
+        "escapeWheelRad": -0.10472
+      }
+    },
+    {
+      "calibreId": "rattrapante",
+      "wallClockSec": 0.05,
+      "timeWarp": 60,
+      "powerReserveHours": 60.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 3.0,
+        "clampedBalanceFrequencyHz": 5.0,
+        "clampedBalanceFrequencyVph": 36000,
+        "tourbillonCageRad": -0.314159,
+        "fourthWheelRad": -0.314159,
+        "thirdWheelRad": 0.041888,
+        "centerWheelRad": -0.005236,
+        "hourWheelUnwrappedRad": -0.000436,
+        "hourHandRad": -0.000436,
+        "minuteHandRad": -0.005236,
+        "mainspringBarrelRad": 0.000873,
+        "balanceWheelRad": 1.761386,
+        "hairspringScale": 1.055,
+        "escapeWheelRad": -0.10472
+      }
+    },
+    {
+      "calibreId": "rattrapante",
+      "wallClockSec": 0.05,
+      "timeWarp": 3600,
+      "powerReserveHours": 60.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 180.0,
+        "clampedBalanceFrequencyHz": 5.0,
+        "clampedBalanceFrequencyVph": 36000,
+        "tourbillonCageRad": -18.849556,
+        "fourthWheelRad": -18.849556,
+        "thirdWheelRad": 2.513274,
+        "centerWheelRad": -0.314159,
+        "hourWheelUnwrappedRad": -0.02618,
+        "hourHandRad": -0.02618,
+        "minuteHandRad": -0.314159,
+        "mainspringBarrelRad": 0.05236,
+        "balanceWheelRad": 1.761386,
+        "hairspringScale": 1.055,
+        "escapeWheelRad": -0.10472
+      }
+    },
+    {
+      "calibreId": "perpetual",
+      "wallClockSec": 450.0,
+      "timeWarp": 1,
+      "powerReserveHours": 80.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 450.0,
+        "clampedBalanceFrequencyHz": 4.0,
+        "clampedBalanceFrequencyVph": 28800,
+        "tourbillonCageRad": -47.12389,
+        "fourthWheelRad": -47.12389,
+        "thirdWheelRad": 6.283185,
+        "centerWheelRad": -0.785398,
+        "hourWheelUnwrappedRad": -0.06545,
+        "hourHandRad": -0.06545,
+        "minuteHandRad": -0.785398,
+        "mainspringBarrelRad": 0.1309,
+        "balanceWheelRad": -0.0,
+        "hairspringScale": 1.0,
+        "escapeWheelRad": -753.982237
+      }
+    },
+    {
+      "calibreId": "t01",
+      "wallClockSec": 120.0,
+      "timeWarp": 60,
+      "powerReserveHours": 0.0,
+      "windingBoostRad": 0.0,
+      "expected": {
+        "effectiveGearSimSec": 0.0,
+        "clampedBalanceFrequencyHz": 0.0,
+        "clampedBalanceFrequencyVph": 0,
+        "tourbillonCageRad": 0.0,
+        "fourthWheelRad": 0.0,
+        "thirdWheelRad": 0.0,
+        "centerWheelRad": 0.0,
+        "hourWheelUnwrappedRad": 0.0,
+        "hourHandRad": 0.0,
+        "minuteHandRad": 0.0,
+        "mainspringBarrelRad": 0.0,
+        "balanceWheelRad": 0.0,
+        "hairspringScale": 1.0,
+        "escapeWheelRad": 0.0
+      }
+    }
+  ],
+  "coscAuditVectors": [
+    {
+      "calibreId": "t01",
+      "powerReserveHours": 64.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "meanDailyRate": 1.36,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.0,
+        "averageAmplitudeDeg": 289.0,
+        "beatErrorMs": 0.14,
+        "coscCertified": true,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 1.44,
+            "amplitudeDeg": 295.0,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 1.28,
+            "amplitudeDeg": 295.0,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 1.59,
+            "amplitudeDeg": 286.0,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": 1.14,
+            "amplitudeDeg": 286.0,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 1.5,
+            "amplitudeDeg": 286.0,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": 1.21,
+            "amplitudeDeg": 286.0,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "t01",
+      "powerReserveHours": 60.0,
+      "temperatureC": 8,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "meanDailyRate": 0.6,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 287.9,
+        "beatErrorMs": 0.14,
+        "coscCertified": true,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 0.67,
+            "amplitudeDeg": 293.9,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 0.51,
+            "amplitudeDeg": 293.9,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 0.83,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": 0.38,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 0.74,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": 0.44,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "t01",
+      "powerReserveHours": 60.0,
+      "temperatureC": 38,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "meanDailyRate": 2.04,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 287.9,
+        "beatErrorMs": 0.14,
+        "coscCertified": true,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 2.11,
+            "amplitudeDeg": 293.9,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 1.95,
+            "amplitudeDeg": 293.9,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 2.27,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": 1.82,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 2.18,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": 1.88,
+            "amplitudeDeg": 284.9,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "rattrapante",
+      "powerReserveHours": 55.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-R02",
+        "meanDailyRate": 0.93,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 282.2,
+        "beatErrorMs": 0.14,
+        "coscCertified": true,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 1.0,
+            "amplitudeDeg": 288.2,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 0.84,
+            "amplitudeDeg": 288.2,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 1.16,
+            "amplitudeDeg": 279.2,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": 0.71,
+            "amplitudeDeg": 279.2,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 1.07,
+            "amplitudeDeg": 279.2,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": 0.77,
+            "amplitudeDeg": 279.2,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "perpetual",
+      "powerReserveHours": 70.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-P03",
+        "meanDailyRate": 1.15,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 294.7,
+        "beatErrorMs": 0.14,
+        "coscCertified": true,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 1.22,
+            "amplitudeDeg": 300.7,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 1.07,
+            "amplitudeDeg": 300.7,
+            "beatErrorMs": 0.1,
+            "withinTolerance": true
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 1.38,
+            "amplitudeDeg": 291.7,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": 0.93,
+            "amplitudeDeg": 291.7,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 1.29,
+            "amplitudeDeg": 291.7,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": 1.0,
+            "amplitudeDeg": 291.7,
+            "beatErrorMs": 0.14,
+            "withinTolerance": true
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "t01",
+      "powerReserveHours": 5.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "meanDailyRate": 0.12,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 212.9,
+        "beatErrorMs": 0.28,
+        "coscCertified": false,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": 0.19,
+            "amplitudeDeg": 218.9,
+            "beatErrorMs": 0.24,
+            "withinTolerance": false
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": 0.03,
+            "amplitudeDeg": 218.9,
+            "beatErrorMs": 0.24,
+            "withinTolerance": false
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": 0.35,
+            "amplitudeDeg": 209.9,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": -0.1,
+            "amplitudeDeg": 209.9,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": 0.26,
+            "amplitudeDeg": 209.9,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": -0.03,
+            "amplitudeDeg": 209.9,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          }
+        ]
+      }
+    },
+    {
+      "calibreId": "t01",
+      "powerReserveHours": 0.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "meanDailyRate": -16.89,
+        "meanVariation": 0.15,
+        "greatestVariation": 0.45,
+        "verticalHorizontalDiff": 0.01,
+        "averageAmplitudeDeg": 0.0,
+        "beatErrorMs": 0.28,
+        "coscCertified": false,
+        "positions": [
+          {
+            "id": "DU",
+            "rateSecPerDay": -16.81,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.24,
+            "withinTolerance": false
+          },
+          {
+            "id": "DD",
+            "rateSecPerDay": -16.97,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.24,
+            "withinTolerance": false
+          },
+          {
+            "id": "CD",
+            "rateSecPerDay": -16.65,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CL",
+            "rateSecPerDay": -17.1,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CU",
+            "rateSecPerDay": -16.74,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          },
+          {
+            "id": "CR",
+            "rateSecPerDay": -17.04,
+            "amplitudeDeg": 0.0,
+            "beatErrorMs": 0.28,
+            "withinTolerance": false
+          }
+        ]
+      }
+    }
+  ],
+  "timegrapherVectors": [
+    {
+      "calibreId": "t01",
+      "regulatorOffsetSecPerDay": 0.0,
+      "beatErrorMs": 0.1,
+      "liftAngleDeg": 52.0,
+      "position": "DU",
+      "powerReserveHours": 64.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "frequencyVph": 28800,
+        "frequencyHz": 4.0,
+        "beatPeriodMs": 125.0,
+        "effectiveRateSecPerDay": 1.36,
+        "amplitudeDeg": 294.6,
+        "beatErrorMs": 0.1,
+        "liftAngleDeg": 52.0,
+        "slopePxPerSec": 1.97,
+        "lineSeparationPx": 2.4,
+        "coscRatePass": true,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": true,
+        "coscPass": true,
+        "gradeLabel": "GENEVA SEAL MASTER"
+      }
+    },
+    {
+      "calibreId": "t01",
+      "regulatorOffsetSecPerDay": 8.5,
+      "beatErrorMs": 0.1,
+      "liftAngleDeg": 52.0,
+      "position": "DU",
+      "powerReserveHours": 64.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "frequencyVph": 28800,
+        "frequencyHz": 4.0,
+        "beatPeriodMs": 125.0,
+        "effectiveRateSecPerDay": 9.86,
+        "amplitudeDeg": 294.6,
+        "beatErrorMs": 0.1,
+        "liftAngleDeg": 52.0,
+        "slopePxPerSec": 14.3,
+        "lineSeparationPx": 2.4,
+        "coscRatePass": false,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": true,
+        "coscPass": false,
+        "gradeLabel": "NEEDS REGULATION"
+      }
+    },
+    {
+      "calibreId": "t01",
+      "regulatorOffsetSecPerDay": -8.0,
+      "beatErrorMs": 0.1,
+      "liftAngleDeg": 52.0,
+      "position": "DU",
+      "powerReserveHours": 64.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "frequencyVph": 28800,
+        "frequencyHz": 4.0,
+        "beatPeriodMs": 125.0,
+        "effectiveRateSecPerDay": -6.64,
+        "amplitudeDeg": 294.6,
+        "beatErrorMs": 0.1,
+        "liftAngleDeg": 52.0,
+        "slopePxPerSec": -9.63,
+        "lineSeparationPx": 2.4,
+        "coscRatePass": false,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": true,
+        "coscPass": false,
+        "gradeLabel": "NEEDS REGULATION"
+      }
+    },
+    {
+      "calibreId": "t01",
+      "regulatorOffsetSecPerDay": 0.0,
+      "beatErrorMs": 0.75,
+      "liftAngleDeg": 52.0,
+      "position": "DU",
+      "powerReserveHours": 64.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-T01",
+        "frequencyVph": 28800,
+        "frequencyHz": 4.0,
+        "beatPeriodMs": 125.0,
+        "effectiveRateSecPerDay": 1.36,
+        "amplitudeDeg": 291.6,
+        "beatErrorMs": 0.75,
+        "liftAngleDeg": 52.0,
+        "slopePxPerSec": 1.97,
+        "lineSeparationPx": 18.0,
+        "coscRatePass": true,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": false,
+        "coscPass": false,
+        "gradeLabel": "NEEDS REGULATION"
+      }
+    },
+    {
+      "calibreId": "rattrapante",
+      "regulatorOffsetSecPerDay": 0.0,
+      "beatErrorMs": 0.1,
+      "liftAngleDeg": 55.0,
+      "position": "CD",
+      "powerReserveHours": 45.0,
+      "temperatureC": 23,
+      "expected": {
+        "calibreCode": "CAL. CHR-R02",
+        "frequencyVph": 36000,
+        "frequencyHz": 5.0,
+        "beatPeriodMs": 100.0,
+        "effectiveRateSecPerDay": 0.98,
+        "amplitudeDeg": 283.9,
+        "beatErrorMs": 0.1,
+        "liftAngleDeg": 55.0,
+        "slopePxPerSec": 1.42,
+        "lineSeparationPx": 2.4,
+        "coscRatePass": true,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": true,
+        "coscPass": true,
+        "gradeLabel": "GENEVA SEAL MASTER"
+      }
+    },
+    {
+      "calibreId": "perpetual",
+      "regulatorOffsetSecPerDay": -1.5,
+      "beatErrorMs": 0.15,
+      "liftAngleDeg": 51.0,
+      "position": "H6",
+      "powerReserveHours": 68.0,
+      "temperatureC": 38,
+      "expected": {
+        "calibreCode": "CAL. CHR-P03",
+        "frequencyVph": 28800,
+        "frequencyHz": 4.0,
+        "beatPeriodMs": 125.0,
+        "effectiveRateSecPerDay": 0.08,
+        "amplitudeDeg": 284.9,
+        "beatErrorMs": 0.15,
+        "liftAngleDeg": 51.0,
+        "slopePxPerSec": 0.12,
+        "lineSeparationPx": 3.6,
+        "coscRatePass": true,
+        "coscAmplitudePass": true,
+        "coscBeatErrorPass": true,
+        "coscPass": true,
+        "gradeLabel": "GENEVA SEAL MASTER"
+      }
+    }
+  ]
+}
