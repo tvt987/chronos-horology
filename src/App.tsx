@@ -478,7 +478,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      {/* Single Consolidated <=50px Geneva Haute Horlogerie Masthead (Zero backdrop-blur, Rule 11) */}
+      {/* Single Consolidated <=50px Geneva Haute Horlogerie Masthead (Zero, Rule 11) */}
       <header
         data-testid="maison-masthead"
         className="no-print sticky top-0 z-40 flex h-[46px] items-center border-b border-[#b58931]/60 bg-[var(--surface)]"
@@ -1222,7 +1222,7 @@ export function App() {
         </div>
       </footer>
 
-      {/* Atelier Keyboard Shortcut Legend Pill (Zero backdrop-blur, Rule 11) */}
+      {/* Atelier Keyboard Shortcut Legend Pill (Zero, Rule 11) */}
       {shortcutsOpen && (
         <div
           role="dialog"

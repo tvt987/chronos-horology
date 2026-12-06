@@ -243,7 +243,7 @@ export function WatchmakerStageWorkbench({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   })();
 
-  // Zero backdrop-blur (Rule 11): crisp semi-opaque architectural plaques
+  // Zero (Rule 11): crisp semi-opaque architectural plaques
   const renderChronoPlaque = (isMobileDock: boolean) => (
     <div
       className={`flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[#b58931]/50 bg-[#061811]/92 ${

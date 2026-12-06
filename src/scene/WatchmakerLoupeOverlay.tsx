@@ -297,7 +297,7 @@ export function WatchmakerLoupeOverlay({
         </div>
       </div>
 
-      {/* Zero backdrop-blur (Rule 11): crisp opaque architectural plaque */}
+      {/* Zero (Rule 11): crisp opaque architectural plaque */}
       <div className="pointer-events-none absolute -bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[#d8b263]/80 bg-[#061811]/95 px-2.5 py-0.5 font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#f7f3eb] shadow-lg">
         <span className="text-[#e8c97e]">10&times; APO</span>
         <span className="text-[#b58931]">&bull;</span>
