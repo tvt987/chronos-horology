@@ -74,6 +74,7 @@ import type { WorkbenchLabTabId } from './components/WorkbenchDeep';
 const WorkbenchDeep = lazy(() => import('./components/WorkbenchDeep'));
 const CertificateModal = lazy(() => import('./components/CertificateModal'));
 const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 interface EngravingPlateControlProps {
   engraving: string;
@@ -210,6 +211,7 @@ export function App() {
   const [vaultSavedToast, setVaultSavedToast] = useState(false);
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [movementPaused, setMovementPaused] = useState(false);
   const [resetCameraSeq, setResetCameraSeq] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -293,11 +295,11 @@ export function App() {
   }, [chronoRunning]);
 
   useEffect(() => {
-    const anyModalOpen = certModalOpen || checkoutModalOpen;
+    const anyModalOpen = certModalOpen || checkoutModalOpen || docsModalOpen;
     window.dispatchEvent(
       new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyModalOpen } }),
     );
-  }, [certModalOpen, checkoutModalOpen]);
+  }, [certModalOpen, checkoutModalOpen, docsModalOpen]);
 
   // Wave 15 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-wheel/scroll settle mount via startTransition
   useEffect(() => {
@@ -390,6 +392,10 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (docsModalOpen) {
+          setDocsModalOpen(false);
+          return;
+        }
         if (certModalOpen) {
           setCertModalOpen(false);
           return;
@@ -431,7 +437,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [certModalOpen, checkoutModalOpen, handleSelectCamera, shortcutsOpen]);
+  }, [certModalOpen, checkoutModalOpen, docsModalOpen, handleSelectCamera, shortcutsOpen]);
 
   const handleExplodeChange = useCallback(
     (val: number) => {
@@ -813,6 +819,29 @@ export function App() {
               className="inline-flex h-[30px] items-center rounded-[2px] border border-[var(--border)] bg-[var(--bg)] px-2 font-mono-tech text-[10px] font-semibold tracking-wider text-[var(--ink-secondary)] transition hover:border-[var(--gold)] hover:text-[var(--ink)]"
             >
               {language.toUpperCase()}
+            </button>
+
+            <button
+              type="button"
+              data-testid="project-docs-launcher"
+              aria-haspopup="dialog"
+              aria-expanded={docsModalOpen}
+              onClick={() => setDocsModalOpen(true)}
+              title={
+                language === 'vi'
+                  ? 'Tài Liệu Kỹ Thuật Dự Án (4 Hồ Sơ)'
+                  : 'Project Engineering Dossier (4 Docs)'
+              }
+              className={`inline-flex h-[30px] items-center gap-1.5 rounded-[2px] border px-2 font-mono-tech text-[10px] font-semibold tracking-wider transition sm:px-2.5 cursor-pointer ${
+                docsModalOpen
+                  ? 'border-[#b58931] bg-[#0d2b20] text-[#ebd39c]'
+                  : 'border-[var(--gold)]/75 bg-[var(--gold-soft)] text-[var(--gold-text)] hover:border-[var(--gold)] hover:bg-[#0d2b20] hover:text-[#f7f3eb]'
+              }`}
+            >
+              <DocumentIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">
+                {language === 'vi' ? 'Tài Liệu' : 'Docs & Tech'}
+              </span>
             </button>
 
             <button
@@ -1461,6 +1490,17 @@ export function App() {
             }
             currency={currency}
             copy={copy}
+          />
+        </Suspense>
+      )}
+
+      {/* Interactive 4-File Engineering Documentation Dossier Drawer (Lazy-loaded on demand) */}
+      {docsModalOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsModalOpen}
+            onClose={() => setDocsModalOpen(false)}
+            language={language}
           />
         </Suspense>
       )}

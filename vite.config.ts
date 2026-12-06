@@ -11,7 +11,10 @@ export default defineConfig({
     modulePreload: {
       resolveDependencies(_filename, deps) {
         return deps.filter(
-          (dep) => !dep.includes('workbench-') && !dep.includes('modals-qr'),
+          (dep) =>
+            !dep.includes('workbench-') &&
+            !dep.includes('modals-qr') &&
+            !dep.includes('project-docs'),
         );
       },
     },
@@ -19,6 +22,13 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const n = id.split('\\').join('/');
+
+          if (
+            n.includes('/src/components/ProjectDocsDrawer') ||
+            n.includes('/docs/0')
+          ) {
+            return 'project-docs';
+          }
 
           if (
             n.includes('node_modules/three') ||
