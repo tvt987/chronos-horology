@@ -52,7 +52,7 @@ import {
   CALIBRE_ANATOMY_LAYERS,
   getCalibreAnatomyLayer,
   resolveLayerFromExplode,
-} from './engines/timegrapherEngine';
+} from './data/calibreAnatomy';
 import type { FlybackChronoStatus } from './engines/watchmakerBenchEngine';
 import type {
   CameraPresetId,
@@ -214,18 +214,22 @@ export function App() {
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [movementPaused, setMovementPaused] = useState(false);
   const [resetCameraSeq, setResetCameraSeq] = useState(0);
+  const [manualCameraSeq, setManualCameraSeq] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [deepWorkbenchMounted, setDeepWorkbenchMounted] = useState(false);
   const [activeLabTab, setActiveLabTab] = useState<WorkbenchLabTabId>('timegrapher');
   const latestEngravingRef = useRef<string>(DEFAULT_WATCH_CONFIG.engraving);
   latestEngravingRef.current = config.engraving;
 
+  // Defer non-urgent 3D PBR/caseback/COSC updates so configurator clicks never drop a frame
+  const deferredConfig = useDeferredValue(config);
+
   const copy = I18N[language];
   const activeCalibre = getCalibreById(config.calibreId);
   const pricing = useMemo(() => computeWatchPricing(config), [config]);
   const coscReport = useMemo(
-    () => computeCoscAudit(config.calibreId, powerReserveHours, temperatureC),
-    [config.calibreId, powerReserveHours, temperatureC],
+    () => computeCoscAudit(deferredConfig.calibreId, powerReserveHours, temperatureC),
+    [deferredConfig.calibreId, powerReserveHours, temperatureC],
   );
 
   useEffect(() => {
@@ -239,7 +243,11 @@ export function App() {
   }, [activeCalibre.frequencyHz, coscReport.beatErrorMs]);
 
   useEffect(() => {
+    const unsubscribe = escapementSynth.subscribe((running) => {
+      setSoundActive(running);
+    });
     return () => {
+      unsubscribe();
       escapementSynth.dispose();
     };
   }, []);
@@ -296,22 +304,19 @@ export function App() {
 
   useEffect(() => {
     const anyModalOpen = certModalOpen || checkoutModalOpen || docsModalOpen;
+    if (anyModalOpen) {
+      escapementSynth.silenceForOverlay();
+    }
     window.dispatchEvent(
       new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyModalOpen } }),
     );
   }, [certModalOpen, checkoutModalOpen, docsModalOpen]);
 
-  // Wave 15 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-wheel/scroll settle mount via startTransition
+  // Wave 19A Anti-Lag: strictly defer WorkbenchDeep until user scrolls/wheels (0 unsolicited T=0/idle lab downloads!)
   useEffect(() => {
     if (deepWorkbenchMounted) return;
     let settleTimer = 0;
     let shouldMountAfterSettle = false;
-    const prefetchTimer = window.setTimeout(() => {
-      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      const run = () => { void import('./components/WorkbenchDeep').catch(() => {}); };
-      if (ric) ric(run, { timeout: 2400 });
-      else run();
-    }, 1800);
     const bumpSettleTimer = () => {
       if (!shouldMountAfterSettle) return;
       if (settleTimer) window.clearTimeout(settleTimer);
@@ -335,7 +340,6 @@ export function App() {
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('wheel', onWheel, { passive: true });
     return () => {
-      window.clearTimeout(prefetchTimer);
       if (settleTimer) window.clearTimeout(settleTimer);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', onWheel);
@@ -374,6 +378,7 @@ export function App() {
 
   // Camera Preset Selection (smartly syncs Exploded, Lume Night, Daylight & Magnet Lab inside ONE persistent canvas)
   const handleSelectCamera = useCallback((preset: CameraPresetId) => {
+    setManualCameraSeq((seq) => seq + 1);
     setCameraPreset(preset);
     setMagnetLabActive(false);
     if (preset === 'exploded') {
@@ -387,6 +392,15 @@ export function App() {
       setExplodeProgress(0);
       setLumeNight(false);
     }
+  }, []);
+
+  const handleStartGuidedTour = useCallback(() => {
+    startTransition(() => {
+      setMagnetLabActive(false);
+      setLumeNight(false);
+      setExplodeProgress(0);
+      setCameraPreset('hero');
+    });
   }, []);
 
   useEffect(() => {
@@ -460,11 +474,13 @@ export function App() {
 
   const handleSelectAnatomyLayer = (layerNumber: number) => {
     const layer = getCalibreAnatomyLayer(layerNumber);
-    setSelectedAnatomyLayer(layer.layerNumber);
-    setLumeNight(false);
-    setMagnetLabActive(false);
-    setExplodeProgress(layer.explodeTarget);
-    setCameraPreset('exploded');
+    startTransition(() => {
+      setSelectedAnatomyLayer(layer.layerNumber);
+      setLumeNight(false);
+      setMagnetLabActive(false);
+      setExplodeProgress(layer.explodeTarget);
+      setCameraPreset('exploded');
+    });
   };
 
   const handleTimegrapherBeatError = useCallback((ms: number) => {
@@ -538,19 +554,43 @@ export function App() {
   }, [handleSelectCamera]);
 
   const handleRegenerateSerial = useCallback(() => {
-    setConfig((prev) => ({
-      ...prev,
-      serialNumber: generateSerialNumber(),
-    }));
+    startTransition(() => {
+      setConfig((prev) => ({
+        ...prev,
+        serialNumber: generateSerialNumber(),
+      }));
+    });
   }, []);
 
   const handleSelectCalibre = useCallback((id: WatchConfiguration['calibreId']) => {
-    setConfig((prev) => ({ ...prev, calibreId: id }));
+    startTransition(() => {
+      setConfig((prev) => (prev.calibreId === id ? prev : { ...prev, calibreId: id }));
+    });
+  }, []);
+
+  const handleSelectCaseMetal = useCallback((id: WatchConfiguration['caseMetalId']) => {
+    startTransition(() => {
+      setConfig((prev) => (prev.caseMetalId === id ? prev : { ...prev, caseMetalId: id }));
+    });
+  }, []);
+
+  const handleSelectDialFinish = useCallback((id: WatchConfiguration['dialFinishId']) => {
+    startTransition(() => {
+      setConfig((prev) => (prev.dialFinishId === id ? prev : { ...prev, dialFinishId: id }));
+    });
+  }, []);
+
+  const handleSelectStrap = useCallback((id: WatchConfiguration['strapId']) => {
+    startTransition(() => {
+      setConfig((prev) => (prev.strapId === id ? prev : { ...prev, strapId: id }));
+    });
   }, []);
 
   const handleLoadVaultBuild = useCallback((loaded: WatchConfiguration) => {
     latestEngravingRef.current = loaded.engraving;
-    setConfig(loaded);
+    startTransition(() => {
+      setConfig(loaded);
+    });
   }, []);
 
   const handleWindCrown = useCallback(() => {
@@ -785,9 +825,14 @@ export function App() {
             <button
               type="button"
               data-testid="sound-toggle-btn"
+              aria-pressed={soundActive}
               onClick={handleToggleSound}
-              title={soundActive ? copy.soundOn : copy.soundOff}
-              className={`inline-flex h-[30px] items-center gap-1.5 rounded-[2px] border px-2 font-mono-tech text-[10px] font-medium tracking-wider transition sm:px-2.5 ${
+              title={
+                language === 'vi'
+                  ? 'B\u1eadt/T\u1eaft \u00e2m thanh b\u1ed9 tho\u00e1t tourbillon c\u01a1 h\u1ecdc 4Hz'
+                  : 'Toggle 4Hz mechanical tourbillon escapement tick-tock audio'
+              }
+              className={`inline-flex h-[30px] items-center gap-1.5 rounded-[2px] border px-2 font-mono-tech text-[10px] font-medium tracking-wider transition sm:px-2.5 cursor-pointer ${
                 soundActive
                   ? 'border-[#b58931] bg-[#0d2b20] text-[#ebd39c]'
                   : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:border-[var(--gold)] hover:text-[var(--ink)]'
@@ -798,7 +843,7 @@ export function App() {
               ) : (
                 <SoundOffIcon className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span className="hidden lg:inline whitespace-nowrap">
+              <span className="hidden sm:inline whitespace-nowrap">
                 {soundActive ? copy.soundOn : copy.soundOff}
               </span>
             </button>
@@ -826,6 +871,12 @@ export function App() {
               data-testid="project-docs-launcher"
               aria-haspopup="dialog"
               aria-expanded={docsModalOpen}
+              onPointerEnter={() => {
+                void import('./components/ProjectDocsDrawer').catch(() => {});
+              }}
+              onFocus={() => {
+                void import('./components/ProjectDocsDrawer').catch(() => {});
+              }}
               onClick={() => setDocsModalOpen(true)}
               title={
                 language === 'vi'
@@ -933,7 +984,7 @@ export function App() {
                     }
                   >
                     <WatchmakerStageWorkbench
-                      config={config}
+                      config={deferredConfig}
                       cameraPreset={cameraPreset}
                       explodeProgress={explodeProgress}
                       selectedAnatomyLayer={selectedAnatomyLayer}
@@ -952,6 +1003,8 @@ export function App() {
                       copy={copy}
                       movementPaused={movementPaused}
                       resetSignal={resetCameraSeq}
+                      manualCameraSeq={manualCameraSeq}
+                      onStartGuidedTour={handleStartGuidedTour}
                       onChangeTimeWarp={setTimeWarp}
                       onToggleLume={handleToggleLume}
                       onToggleDaylightSalon={handleToggleDaylightSalon}
@@ -1134,7 +1187,7 @@ export function App() {
                             <button
                               key={cal.id}
                               type="button"
-                              onClick={() => setConfig((prev) => ({ ...prev, calibreId: cal.id }))}
+                              onClick={() => handleSelectCalibre(cal.id)}
                               className={`rounded-[2px] border px-2 py-1.5 text-left transition ${
                                 active
                                   ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
@@ -1169,7 +1222,7 @@ export function App() {
                             <button
                               key={m.id}
                               type="button"
-                              onClick={() => setConfig((prev) => ({ ...prev, caseMetalId: m.id }))}
+                              onClick={() => handleSelectCaseMetal(m.id)}
                               className={`flex items-center gap-2 rounded-[2px] border px-2 py-1.5 text-left transition ${
                                 active
                                   ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
@@ -1201,7 +1254,7 @@ export function App() {
                             <button
                               key={d.id}
                               type="button"
-                              onClick={() => setConfig((prev) => ({ ...prev, dialFinishId: d.id }))}
+                              onClick={() => handleSelectDialFinish(d.id)}
                               className={`flex items-center gap-2 rounded-[2px] border px-2 py-1.5 text-left transition ${
                                 active
                                   ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
@@ -1233,7 +1286,7 @@ export function App() {
                             <button
                               key={s.id}
                               type="button"
-                              onClick={() => setConfig((prev) => ({ ...prev, strapId: s.id }))}
+                              onClick={() => handleSelectStrap(s.id)}
                               className={`flex items-center gap-2 rounded-[2px] border px-2 py-1.5 text-left transition ${
                                 active
                                   ? 'border-[var(--gold)] bg-[var(--gold-soft)]'
@@ -1329,9 +1382,9 @@ export function App() {
               <WorkbenchDeep
                 activeTab={activeLabTab}
                 onSelectTab={setActiveLabTab}
-                calibreId={config.calibreId}
-                activeCaseMetalId={config.caseMetalId}
-                serialNumber={config.serialNumber}
+                calibreId={deferredConfig.calibreId}
+                activeCaseMetalId={deferredConfig.caseMetalId}
+                serialNumber={deferredConfig.serialNumber}
                 powerReserveHours={powerReserveHours}
                 onChangePowerReserve={setPowerReserveHours}
                 onWindCrown={handleWindCrown}

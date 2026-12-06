@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   ATELIER_PHASE_SPECS,
-  interpolateWatchmakerPose,
+  interpolateWatchmakerPoseInto,
   type AtelierPhaseId,
   type WatchmakerActorPose,
 } from '../engines/atelierActivityDirector';
@@ -1333,7 +1333,7 @@ export function createLivingWatchmakerAssembly(
 
     const safeDt = Math.max(0, Math.min(0.05, dt));
     const lerpAlpha = reducedMotion ? 1.0 : 1 - Math.exp(-6.2 * safeDt);
-    currentPose = interpolateWatchmakerPose(currentPose, spec.pose, lerpAlpha);
+    interpolateWatchmakerPoseInto(currentPose, currentPose, spec.pose, lerpAlpha);
 
     const motionScale = reducedMotion || movementPaused ? 0 : 1;
     const breath = Math.sin(timeSec * 1.45) * 0.018 * motionScale;

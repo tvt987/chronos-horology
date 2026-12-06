@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { filterEagerModulePreloadDeps } from './src/utils/bundlePreloadPolicy';
 
 export default defineConfig({
   base: './',
@@ -10,12 +11,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 750,
     modulePreload: {
       resolveDependencies(_filename, deps) {
-        return deps.filter(
-          (dep) =>
-            !dep.includes('workbench-') &&
-            !dep.includes('modals-qr') &&
-            !dep.includes('project-docs'),
-        );
+        return filterEagerModulePreloadDeps(deps);
       },
     },
     rollupOptions: {
@@ -31,9 +27,19 @@ export default defineConfig({
           }
 
           if (
+            n.includes('/src/scene/magnetLab3D') ||
+            n.includes('/src/scene/MiniWitschiOscilloscope') ||
+            n.includes('/src/scene/WatchmakerLoupeOverlay')
+          ) {
+            return 'magnet-loupe-lab';
+          }
+
+          if (
             n.includes('node_modules/three') ||
             n.includes('/src/scene/') ||
             n.includes('/src/engines/watchmakerBenchEngine') ||
+            n.includes('/src/engines/atelierActivityDirector') ||
+            n.includes('/src/engines/horologyTourEngine') ||
             n.includes('/src/utils/clientPerfTelemetryGuard')
           ) {
             return 'three-stage';
@@ -41,7 +47,8 @@ export default defineConfig({
 
           if (
             n.includes('/src/components/WorkbenchDeep') ||
-            n.includes('/src/components/WatchmakerTimegrapher')
+            n.includes('/src/components/WatchmakerTimegrapher') ||
+            n.includes('/src/engines/timegrapherEngine')
           ) {
             return 'workbench-deep';
           }
@@ -80,7 +87,6 @@ export default defineConfig({
             n.includes('/src/utils/studioMotion') ||
             n.includes('/src/engines/horologyEngine') ||
             n.includes('/src/engines/boutiqueEngine') ||
-            n.includes('/src/engines/timegrapherEngine') ||
             n.includes('/src/engines/escapementSynth')
           ) {
             return 'react';

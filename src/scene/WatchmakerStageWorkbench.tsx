@@ -1,5 +1,16 @@
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Suspense,
+  lazy,
+  memo,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  CinemaTourIcon,
   CrownWindIcon,
   FlagIcon,
   FlybackIcon,
@@ -28,6 +39,13 @@ import {
 } from '../engines/atelierActivityDirector';
 import { formatChronoTime } from '../engines/horologyEngine';
 import {
+  HOROLOGY_TOUR_STOPS,
+  getHorologyTourStop,
+  getHorologyTourStopLabel,
+  getHorologyTourStopShortLabel,
+  getHorologyTourStopSubtitle,
+} from '../engines/horologyTourEngine';
+import {
   computeBenchMainspringState,
   computeBenchTimegrapherTelemetry,
   type BenchHairspringMaterial,
@@ -40,13 +58,14 @@ import type {
   TimeWarpSpeed,
   WatchConfiguration,
 } from '../types/horology';
-import { MiniWitschiOscilloscope } from './MiniWitschiOscilloscope';
 import {
   TourbillonStage3D,
   type ProjectedAnchor2D,
   type StageHoverInfo,
 } from './TourbillonStage3D';
-import { WatchmakerLoupeOverlay } from './WatchmakerLoupeOverlay';
+
+const MiniWitschiOscilloscope = lazy(() => import('./MiniWitschiOscilloscope'));
+const WatchmakerLoupeOverlay = lazy(() => import('./WatchmakerLoupeOverlay'));
 
 const WARP_SPEEDS: TimeWarpSpeed[] = [1, 60, 3600];
 
@@ -70,6 +89,8 @@ interface WatchmakerStageWorkbenchProps {
   copy: I18nCopy;
   movementPaused?: boolean;
   resetSignal?: number;
+  manualCameraSeq?: number;
+  onStartGuidedTour?: () => void;
   onChangeTimeWarp: (speed: TimeWarpSpeed) => void;
   onToggleLume: () => void;
   onToggleDaylightSalon: () => void;
@@ -101,6 +122,8 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
   copy,
   movementPaused = false,
   resetSignal = 0,
+  manualCameraSeq = 0,
+  onStartGuidedTour,
   onChangeTimeWarp,
   onToggleLume,
   onToggleDaylightSalon,
@@ -137,6 +160,9 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
   const [hoverInfo, setHoverInfo] = useState<StageHoverInfo | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
   const [localExplode, setLocalExplode] = useState<number>(explodeProgress);
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStopIndex, setTourStopIndex] = useState(0);
+  const [tourJumpSeq, setTourJumpSeq] = useState(0);
   const [directorState, setDirectorState] = useState<AtelierActivityDirectorState>(() =>
     createInitialAtelierDirectorState(),
   );
@@ -151,9 +177,35 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
     setZoomScale(1.0);
   }, [cameraPreset, magnetLabActive, resetSignal]);
 
+  // Cancel Guided Tour cleanly when user selects a manual camera preset, resets camera, or opens Magnet Lab / Exploded view
+  useEffect(() => {
+    if (manualCameraSeq > 0) {
+      setTourActive(false);
+    }
+  }, [manualCameraSeq]);
+
+  useEffect(() => {
+    if (resetSignal > 0 || magnetLabActive || explodeProgress >= 0.08) {
+      setTourActive(false);
+    }
+  }, [resetSignal, magnetLabActive, explodeProgress]);
+
+  // Sync Maître Horloger bench choreography cleanly to active Guided Tour stop
+  useEffect(() => {
+    if (!tourActive) return;
+    const stop = getHorologyTourStop(tourStopIndex);
+    startTransition(() => {
+      setDirectorState((prev) => {
+        const next = selectAtelierPhase(prev, stop.atelierPhase);
+        directorStateRef.current = next;
+        return next;
+      });
+    });
+  }, [tourActive, tourStopIndex]);
+
   // Low-overhead Auto-Cycle scheduler (0 rAF setState; commits React update ONLY on phase switch)
   useEffect(() => {
-    if (!directorState.autoCycle || movementPaused) return;
+    if (!directorState.autoCycle || movementPaused || tourActive) return;
     const id = window.setInterval(() => {
       if (document.hidden) return;
       const cur = directorStateRef.current;
@@ -166,9 +218,48 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [directorState.autoCycle, movementPaused]);
+  }, [directorState.autoCycle, movementPaused, tourActive]);
 
   const activePhaseSpec = getAtelierPhaseSpec(directorState.activePhase);
+  const activeTourStop = getHorologyTourStop(tourStopIndex);
+
+  const handleToggleGuidedTour = useCallback(() => {
+    setTourActive((prev) => {
+      const next = !prev;
+      if (next) {
+        setLoupeActive(false);
+        setZoomScale(1.0);
+        setTourStopIndex(0);
+        setTourJumpSeq((s) => s + 1);
+        onStartGuidedTour?.();
+      }
+      return next;
+    });
+  }, [onStartGuidedTour]);
+
+  const handleSelectTourStop = useCallback(
+    (stopIdx: number) => {
+      setLoupeActive(false);
+      setZoomScale(1.0);
+      setTourStopIndex(stopIdx);
+      setTourJumpSeq((s) => s + 1);
+      if (!tourActive) {
+        setTourActive(true);
+        onStartGuidedTour?.();
+      }
+    },
+    [onStartGuidedTour, tourActive],
+  );
+
+  const handleTourStopAutoChange = useCallback((nextIdx: number) => {
+    startTransition(() => {
+      setTourStopIndex(nextIdx);
+    });
+  }, []);
+
+  const handleUserInterruptTour = useCallback(() => {
+    setTourActive(false);
+  }, []);
 
   const handleSelectAtelierPhase = useCallback((phaseId: AtelierPhaseId) => {
     setDirectorState((prev) => {
@@ -242,6 +333,10 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
 
   // Dynamic HUD status text pill (Rule 7: domMutated: true across all lighting/view/lab switches!)
   const stageModeLabel = useMemo(() => {
+    if (tourActive) {
+      const stopTitle = getHorologyTourStopShortLabel(activeTourStop, language).toUpperCase();
+      return `TOUR ${activeTourStop.stepNumber}/${HOROLOGY_TOUR_STOPS.length} · ${stopTitle}`;
+    }
     if (magnetLabActive) {
       return language === 'vi'
         ? `LAB TỪ TRƯỜNG · ${benchTelemetry.fluxGauss.toLocaleString('en-US')} G`
@@ -261,6 +356,8 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
     const phaseLabel = getAtelierPhaseLabel(directorState.activePhase, language).toUpperCase();
     return `${phaseLabel} · ${activePhaseSpec.rateDisplayText}${zoomScale !== 1 ? ` · ${Math.round((1 / zoomScale) * 100)}%` : ''}`;
   }, [
+    tourActive,
+    activeTourStop,
     magnetLabActive,
     benchTelemetry.fluxGauss,
     lumeNight,
@@ -455,10 +552,15 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
           isMagnetized={benchTelemetry.isMagnetized}
           mainspringCoilTightness={mainspringState.mainspringCoilTightness}
           atelierPhase={directorState.activePhase}
+          tourActive={tourActive}
+          tourStopIndex={tourStopIndex}
+          tourJumpSeq={tourJumpSeq}
           movementPaused={movementPaused}
           resetSignal={resetSignal}
           zoomScale={zoomScale}
           onZoomScaleChange={setZoomScale}
+          onTourStopChange={handleTourStopAutoChange}
+          onUserInterruptTour={handleUserInterruptTour}
           fpsTextRef={fpsTextRef}
           postRenderHookRef={postRenderHookRef}
           onDirectCrownWind={onCrownWindTurns}
@@ -471,20 +573,24 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
           onGravityTiltChange={setGravityTiltDeg}
         />
 
-        {/* Draggable 10x Master Watchmaker Optical Loupe Lens */}
-        <WatchmakerLoupeOverlay
-          active={loupeActive}
-          webglCanvas={webglCanvas}
-          stageElement={stageBoxRef.current}
-          initialAnchor={tourbAnchorRef.current}
-          frequencyVph={activeCalibre.frequencyVph}
-          frequencyHz={activeCalibre.frequencyHz}
-          amplitudeDeg={benchTelemetry.amplitudeDeg}
-          lumeNight={lumeNight}
-          daylightSalon={daylightSalon}
-          isMagnetized={benchTelemetry.isMagnetized}
-          registerPostRenderHook={registerPostRenderHook}
-        />
+        {/* Draggable 10x Master Watchmaker Optical Loupe Lens (Lazy-loaded on demand) */}
+        {loupeActive && (
+          <Suspense fallback={null}>
+            <WatchmakerLoupeOverlay
+              active={loupeActive}
+              webglCanvas={webglCanvas}
+              stageElement={stageBoxRef.current}
+              initialAnchor={tourbAnchorRef.current}
+              frequencyVph={activeCalibre.frequencyVph}
+              frequencyHz={activeCalibre.frequencyHz}
+              amplitudeDeg={benchTelemetry.amplitudeDeg}
+              lumeNight={lumeNight}
+              daylightSalon={daylightSalon}
+              isMagnetized={benchTelemetry.isMagnetized}
+              registerPostRenderHook={registerPostRenderHook}
+            />
+          </Suspense>
+        )}
 
         {/* Dynamic Geneva Brass Callout Tooltip on 3D Hover */}
         {hoverInfo && hoverLabel && !loupeActive && (
@@ -605,6 +711,26 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
             <div className="pointer-events-auto absolute top-0 right-0 flex items-center justify-end gap-1.5 whitespace-nowrap">
               <button
                 type="button"
+                data-testid="guided-tour-btn"
+                aria-pressed={tourActive}
+                title={
+                  language === 'vi'
+                    ? 'Tour Camera 4 \u0110i\u1ec3m \u0110\u1ed3ng H\u1ed3 Th\u1ee5y S\u0129'
+                    : '4-Stop Guided Cinematic Horology Camera Tour'
+                }
+                onClick={handleToggleGuidedTour}
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-bold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] cursor-pointer ${
+                  tourActive
+                    ? 'border-[#f0cc7e] bg-[#b58931] text-[#061811] shadow-sm'
+                    : 'border-[#b58931]/65 bg-[#0a261b]/94 text-[#ebd39c] hover:border-[#e8c97e] hover:bg-[#12382a] hover:text-white'
+                }`}
+              >
+                <CinemaTourIcon className="h-3.5 w-3.5 shrink-0" />
+                <span>Tour</span>
+              </button>
+
+              <button
+                type="button"
                 data-testid="daylight-salon-btn"
                 onClick={onToggleDaylightSalon}
                 className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase transition sm:px-2.5 sm:text-[10px] ${
@@ -614,7 +740,10 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
                 }`}
               >
                 <SunIcon className="h-3.5 w-3.5" />
-                <span>{language === 'vi' ? 'Salon Ngày' : 'Daylight Salon'}</span>
+                <span>
+                  {language === 'vi' ? 'Salon Ng\u00e0y' : 'Daylight'}
+                  {language === 'en' && <span className="hidden xl:inline"> Salon</span>}
+                </span>
               </button>
 
               <button
@@ -681,22 +810,79 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
           )}
         </div>
 
-        {/* MID-RIGHT FLOATING WITSCHI 15,000G MINI-OSCILLOSCOPE HUD */}
+        {/* MID-RIGHT FLOATING WITSCHI 15,000G MINI-OSCILLOSCOPE HUD (Lazy-loaded on demand) */}
         {isDesktop && magnetLabActive && (
           <div className="pointer-events-none absolute top-14 right-3 z-20">
-            <MiniWitschiOscilloscope
-              telemetry={benchTelemetry}
-              magnetDistanceCm={magnetDistanceCm}
-              hairspringMaterial={hairspringMaterial}
-              onChangeDistanceCm={setMagnetDistanceCm}
-              onChangeHairspringMaterial={setHairspringMaterial}
-              language={language}
-            />
+            <Suspense fallback={null}>
+              <MiniWitschiOscilloscope
+                telemetry={benchTelemetry}
+                magnetDistanceCm={magnetDistanceCm}
+                hairspringMaterial={hairspringMaterial}
+                onChangeDistanceCm={setMagnetDistanceCm}
+                onChangeHairspringMaterial={setHairspringMaterial}
+                language={language}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* WAVE 19C: 4-STOP GUIDED CINEMATIC HOROLOGY TOUR RIBBON (Opaque architectural plaque) */}
+        {isDesktop && tourActive && !magnetLabActive && (
+          <div
+            data-testid="horology-tour-ribbon"
+            className="pointer-events-auto absolute inset-x-3 bottom-[68px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#d8b263]/75 bg-[#061811]/95 px-3 py-1.5 shadow-xl"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-[1px] border border-[#d8b263]/70 bg-[#b58931]/25 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#f0cc7e]">
+                  TOUR {activeTourStop.stepNumber}/{HOROLOGY_TOUR_STOPS.length}
+                </span>
+                <span
+                  data-testid="tour-active-stop-title"
+                  className="truncate font-serif-luxury text-[15px] font-semibold tracking-wide text-[#fffdf9]"
+                >
+                  {getHorologyTourStopLabel(activeTourStop, language)}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate font-mono-tech text-[9.5px] text-[#cfc7b8]">
+                {getHorologyTourStopSubtitle(activeTourStop, language)}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              {HOROLOGY_TOUR_STOPS.map((stop) => {
+                const isCurrent = stop.index === tourStopIndex;
+                return (
+                  <button
+                    key={stop.id}
+                    type="button"
+                    data-testid={`tour-stop-${stop.index}`}
+                    aria-pressed={isCurrent}
+                    onClick={() => handleSelectTourStop(stop.index)}
+                    className={`rounded-[2px] border px-2 py-1 font-mono-tech text-[9px] font-semibold tracking-wide whitespace-nowrap transition cursor-pointer ${
+                      isCurrent
+                        ? 'border-[#f0cc7e] bg-[#b58931] text-[#061811]'
+                        : 'border-[#b58931]/40 bg-[#0b251b] text-[#dfd7c8] hover:border-[#d8b263] hover:text-white'
+                    }`}
+                  >
+                    {getHorologyTourStopShortLabel(stop, language)}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                data-testid="tour-stop-close-btn"
+                onClick={handleToggleGuidedTour}
+                className="ml-1 rounded-[2px] border border-[#b58931]/45 bg-[#082017] px-2 py-1 font-mono-tech text-[9px] font-semibold tracking-wider uppercase text-[#c7bda9] transition hover:border-[#d8b263] hover:text-white cursor-pointer"
+              >
+                {language === 'vi' ? 'D\u1eebng' : 'Stop'}
+              </button>
+            </div>
           </div>
         )}
 
         {/* On-Stage Direct Manipulation & Ctrl+Scroll Hint Strip */}
-        {isDesktop && !magnetLabActive && !loupeActive && (
+        {isDesktop && !magnetLabActive && !loupeActive && !tourActive && (
           <div className="pointer-events-none absolute bottom-[64px] left-3 z-10 hidden items-center gap-2 rounded-[2px] border border-[#b58931]/35 bg-[#061811]/88 px-2.5 py-0.5 font-mono-tech text-[9px] tracking-wide text-[#cfc7b8] xl:inline-flex">
             <span className="text-[#e8c97e]">
               {language === 'vi' ? 'TƯƠNG TÁC 3D:' : 'DIRECT 3D:'}
@@ -821,6 +1007,57 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
       {/* MOBILE INSTRUMENT DOCK (< 640px — keeps 3D watch 100% unobstructed at 390x844) */}
       {!isDesktop && (
         <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            data-testid="guided-tour-mobile-btn"
+            aria-pressed={tourActive}
+            onClick={handleToggleGuidedTour}
+            className={`inline-flex w-full items-center justify-center gap-1.5 rounded-[2px] border px-3 py-2 font-mono-tech text-[10px] font-bold tracking-wider uppercase transition ${
+              tourActive
+                ? 'border-[#f0cc7e] bg-[#b58931] text-[#061811]'
+                : 'border-[#b58931]/65 bg-[#0a261b]/94 text-[#ebd39c]'
+            }`}
+          >
+            <CinemaTourIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {tourActive
+                ? `Tour ${activeTourStop.stepNumber}/${HOROLOGY_TOUR_STOPS.length} · ${getHorologyTourStopShortLabel(activeTourStop, language)}`
+                : language === 'vi'
+                  ? 'Tour Camera 4 \u0110i\u1ec3m Geneva'
+                  : 'Tour · 4-Stop Guided Horology'}
+            </span>
+          </button>
+
+          {tourActive && (
+            <div
+              data-testid="horology-tour-ribbon-mobile"
+              className="rounded-[2px] border border-[#d8b263]/65 bg-[#061811]/95 p-2"
+            >
+              <p className="font-serif-luxury text-sm font-semibold text-[#fffdf9]">
+                {getHorologyTourStopLabel(activeTourStop, language)}
+              </p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1">
+                {HOROLOGY_TOUR_STOPS.map((stop) => {
+                  const isCurrent = stop.index === tourStopIndex;
+                  return (
+                    <button
+                      key={stop.id}
+                      type="button"
+                      onClick={() => handleSelectTourStop(stop.index)}
+                      className={`rounded-[2px] border px-2 py-1 font-mono-tech text-[9px] font-semibold transition ${
+                        isCurrent
+                          ? 'border-[#f0cc7e] bg-[#b58931] text-[#061811]'
+                          : 'border-[#b58931]/40 bg-[#0b251b] text-[#dfd7c8]'
+                      }`}
+                    >
+                      {getHorologyTourStopShortLabel(stop, language)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -882,15 +1119,17 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
           </div>
 
           {magnetLabActive && (
-            <MiniWitschiOscilloscope
-              telemetry={benchTelemetry}
-              magnetDistanceCm={magnetDistanceCm}
-              hairspringMaterial={hairspringMaterial}
-              onChangeDistanceCm={setMagnetDistanceCm}
-              onChangeHairspringMaterial={setHairspringMaterial}
-              language={language}
-              compact
-            />
+            <Suspense fallback={null}>
+              <MiniWitschiOscilloscope
+                telemetry={benchTelemetry}
+                magnetDistanceCm={magnetDistanceCm}
+                hairspringMaterial={hairspringMaterial}
+                onChangeDistanceCm={setMagnetDistanceCm}
+                onChangeHairspringMaterial={setHairspringMaterial}
+                language={language}
+                compact
+              />
+            </Suspense>
           )}
           {renderChronoPlaque(true)}
           {renderExplodedPlaque(true)}

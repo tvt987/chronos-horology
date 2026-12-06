@@ -1,27 +1,94 @@
 import { ExtendedProceduralAudioFoley } from '../audio/aetherAnechoicFoley';
 
+export type EscapementStateListener = (running: boolean) => void;
+
 /**
  * Swiss Mechanical Lever Escapement Acoustic Controller backed by the Wave 13
- * Pooled 9-Node Procedural WebAudio Foley Engine (`aetherAnechoicFoley.ts` v2.2).
+ * Pooled 9-Node Procedural WebAudio Foley Engine (`aetherAnechoicFoley.ts` v2.2)
+ * and Wave 19C Auto-Silence Lifecycle Guards.
  *
- * - Strictly muted by default; `AudioContext` NEVER instantiated until user gesture (`start()` / `toggleFromGesture()`).
+ * - Strictly opt-in muted by default (`Sound: OFF`); `AudioContext` NEVER instantiated
+ *   until explicit user gesture (`start()` / `unlockFromGesture()` / `toggleFromGesture()`).
+ * - Automatically silences on `document.hidden` (`visibilitychange`), `tvt:pause-bg-webgl`
+ *   (`{ detail: { paused: true } }`), and Docs / modal open, syncing subscribers immediately.
  * - Zero `AudioNode` allocations across 10,000+ Swiss 3-impulse escapement beats & crown/pusher clicks.
- * - Headless-browser, Playwright, and Node/SSR safe.
+ * - Headless-browser, Playwright, and Node/SSR safe with zero uncaught errors.
  */
 export class EscapementSynth {
   private readonly foley: ExtendedProceduralAudioFoley;
+  private readonly listeners = new Set<EscapementStateListener>();
   private timerId: number | null = null;
   private running = false;
   private frequencyHz = 4.0;
   private beatErrorMs = 0.1;
+  private detachLifecycleGuards: (() => void) | null = null;
 
   constructor() {
     this.foley = new ExtendedProceduralAudioFoley('chronos-escapement');
     this.foley.attachVisibilityGuard();
+    this.attachLifecycleAutoSilence();
+  }
+
+  private notifyListeners(): void {
+    const active = this.isRunning();
+    for (const listener of this.listeners) {
+      try {
+        listener(active);
+      } catch {
+        // Isolate subscriber errors
+      }
+    }
+  }
+
+  private attachLifecycleAutoSilence(): void {
+    const cleanups: Array<() => void> = [];
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const onVisibilityChange = () => {
+        if (document.hidden && this.running) {
+          this.stop();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      cleanups.push(() => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const onBgPause = (event: Event) => {
+        const detail = (event as CustomEvent<{ paused?: boolean }>).detail;
+        if (detail?.paused && (this.running || !this.foley.isMuted)) {
+          this.stop();
+        }
+      };
+      window.addEventListener('tvt:pause-bg-webgl', onBgPause);
+      cleanups.push(() => {
+        window.removeEventListener('tvt:pause-bg-webgl', onBgPause);
+      });
+    }
+
+    this.detachLifecycleGuards = () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      this.detachLifecycleGuards = null;
+    };
+  }
+
+  public subscribe(listener: EscapementStateListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   public isRunning(): boolean {
     return this.running && !this.foley.isMuted;
+  }
+
+  public hasAllocatedAudioGraph(): boolean {
+    return this.foley.hasAllocatedGraph;
   }
 
   public getFrequencyHz(): number {
@@ -57,6 +124,10 @@ export class EscapementSynth {
     const intervalMs = Math.max(40, Math.round(1000 / (this.frequencyHz * 2)));
     this.timerId = window.setInterval(() => {
       if (!this.running || this.foley.isMuted) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.stop();
+        return;
+      }
       this.foley.update({
         rateHz: this.frequencyHz,
         beatErrorMs: this.beatErrorMs,
@@ -72,11 +143,26 @@ export class EscapementSynth {
   }
 
   public async unlockFromGesture(): Promise<boolean> {
-    if (!this.hasAudioContextSupport()) return false;
-    const unlocked = await this.foley.unlockFromGesture();
+    if (!this.hasAudioContextSupport()) {
+      this.running = false;
+      this.notifyListeners();
+      return false;
+    }
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.running = false;
+      this.notifyListeners();
+      return false;
+    }
+    let unlocked = false;
+    try {
+      unlocked = await this.foley.unlockFromGesture();
+    } catch {
+      unlocked = false;
+    }
     if (!unlocked) {
       this.running = false;
       this.stopLoopOnly();
+      this.notifyListeners();
       return false;
     }
     this.running = true;
@@ -85,6 +171,7 @@ export class EscapementSynth {
       beatErrorMs: this.beatErrorMs,
     });
     this.startLoop();
+    this.notifyListeners();
     return true;
   }
 
@@ -96,9 +183,17 @@ export class EscapementSynth {
   }
 
   public stop(): void {
+    const wasRunning = this.running || !this.foley.isMuted;
     this.running = false;
     this.stopLoopOnly();
     this.foley.mute();
+    if (wasRunning) {
+      this.notifyListeners();
+    }
+  }
+
+  public silenceForOverlay(): void {
+    this.stop();
   }
 
   public toggle(): boolean {
@@ -130,6 +225,10 @@ export class EscapementSynth {
   public dispose(): void {
     this.stopLoopOnly();
     this.running = false;
+    if (this.detachLifecycleGuards) {
+      this.detachLifecycleGuards();
+    }
+    this.listeners.clear();
     void this.foley.dispose();
   }
 }

@@ -15,6 +15,15 @@ import {
 } from '../data/horologyCatalog';
 import { computeMovementAngles } from '../engines/horologyEngine';
 import type { AtelierPhaseId } from '../engines/atelierActivityDirector';
+import {
+  advanceHorologyTour,
+  createInitialHorologyTourState,
+  jumpToHorologyTourStop,
+  sampleHorologyTourCameraInto,
+  startHorologyTour,
+  stopHorologyTour,
+  type HorologyTourState,
+} from '../engines/horologyTourEngine';
 import type { BenchHairspringMaterial } from '../engines/watchmakerBenchEngine';
 import type {
   CameraPresetId,
@@ -26,7 +35,7 @@ import { createCasebackTexture } from './casebackTexture';
 import { createGenevaWatchmakerBenchAssembly } from './genevaSalonBench3D';
 import { createGenevaSalonCoveDome } from './horologyShaders';
 import { createLivingWatchmakerAssembly } from './livingWatchmakerActor';
-import { createHorseshoeMagnetAssembly } from './magnetLab3D';
+import type { HorseshoeMagnetAssembly } from './magnetLab3D';
 import { buildTourbillonWatchRig, countGeometryTris } from './tourbillonSceneBuilder';
 import { buildWatchAtelierEnvironment } from './watchEnvironment';
 
@@ -91,10 +100,15 @@ interface TourbillonStage3DProps {
   isMagnetized?: boolean;
   mainspringCoilTightness?: number;
   atelierPhase?: AtelierPhaseId;
+  tourActive?: boolean;
+  tourStopIndex?: number;
+  tourJumpSeq?: number;
   movementPaused?: boolean;
   resetSignal?: number;
   zoomScale?: number;
   onZoomScaleChange?: (nextZoom: number) => void;
+  onTourStopChange?: (stopIndex: number) => void;
+  onUserInterruptTour?: () => void;
   fpsTextRef?: RefObject<HTMLSpanElement | null>;
   postRenderHookRef?: RefObject<(() => void) | null>;
   onDirectCrownWind?: (turns: number) => void;
@@ -223,10 +237,15 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
   isMagnetized = false,
   mainspringCoilTightness = 0.85,
   atelierPhase = 'loupe-inspect',
+  tourActive = false,
+  tourStopIndex = 0,
+  tourJumpSeq = 0,
   movementPaused = false,
   resetSignal = 0,
   zoomScale = 1.0,
   onZoomScaleChange,
+  onTourStopChange,
+  onUserInterruptTour,
   fpsTextRef,
   postRenderHookRef,
   onDirectCrownWind,
@@ -260,9 +279,13 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     isMagnetized,
     mainspringCoilTightness,
     atelierPhase,
+    tourActive,
+    tourStopIndex,
     movementPaused,
     zoomScale,
     onZoomScaleChange,
+    onTourStopChange,
+    onUserInterruptTour,
     postRenderHookRef,
     onDirectCrownWind,
     onDirectPusherTop,
@@ -292,9 +315,13 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     isMagnetized,
     mainspringCoilTightness,
     atelierPhase,
+    tourActive,
+    tourStopIndex,
     movementPaused,
     zoomScale,
     onZoomScaleChange,
+    onTourStopChange,
+    onUserInterruptTour,
     postRenderHookRef,
     onDirectCrownWind,
     onDirectPusherTop,
@@ -348,6 +375,8 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       currentTheme: ThemeMode,
     ) => void;
     setCameraGoal: (preset: CameraPresetId, isMagnetLab?: boolean) => void;
+    syncTourState: (active: boolean, stopIndex: number) => void;
+    ensureMagnetAssembly: () => void;
     setPausedState: (paused: boolean) => void;
     scheduleShadowRebake: () => void;
   } | null>(null);
@@ -357,8 +386,20 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
   }, [config, lumeNight, daylightSalon, theme]);
 
   useEffect(() => {
-    sceneUpdaterRef.current?.setCameraGoal(cameraPreset, magnetLabActive);
-  }, [cameraPreset, magnetLabActive, resetSignal]);
+    if (!tourActive) {
+      sceneUpdaterRef.current?.setCameraGoal(cameraPreset, magnetLabActive);
+    }
+  }, [cameraPreset, magnetLabActive, resetSignal, tourActive]);
+
+  useEffect(() => {
+    sceneUpdaterRef.current?.syncTourState(tourActive, tourStopIndex);
+  }, [tourActive, tourStopIndex, tourJumpSeq]);
+
+  useEffect(() => {
+    if (magnetLabActive) {
+      sceneUpdaterRef.current?.ensureMagnetAssembly();
+    }
+  }, [magnetLabActive]);
 
   useEffect(() => {
     sceneUpdaterRef.current?.setPausedState(movementPaused);
@@ -423,7 +464,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     livePropsRef.current.onCanvasReady?.(renderer.domElement);
 
     const telemetryGuard = new ClientPerfTelemetryGuard({
-      skipFirstN: 2,
+      skipFirstN: 4,
       windowSize: 16,
       domUpdateStride: 2,
       tierLabel: isSoftware ? 'SW' : 'GPU',
@@ -442,8 +483,8 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     const benchAssembly = createGenevaWatchmakerBenchAssembly(isSoftware);
     scene.add(benchAssembly.group);
 
-    const magnetAssembly = createHorseshoeMagnetAssembly();
-    scene.add(magnetAssembly.group);
+    let magnetAssembly: HorseshoeMagnetAssembly | null = null;
+    let magnetLoading = false;
 
     const livingWatchmaker = createLivingWatchmakerAssembly(isSoftware);
     scene.add(livingWatchmaker.group);
@@ -487,6 +528,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     const rig = buildTourbillonWatchRig(scene, isSoftware);
 
     let isMountedReady = false;
+    let isDisposed = false;
     let shadowDebounceTimer = 0;
     let losDirty = true;
 
@@ -540,6 +582,21 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       prevTex?.dispose();
     };
 
+    // 1x1 neutral white DataTexture pre-bound to case/bezel PBR materials so switching
+    // Rose Gold <-> Forged Carbon NEVER triggers a synchronous GLSL shader recompile!
+    const neutralWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    neutralWhiteTex.colorSpace = THREE.SRGBColorSpace;
+    neutralWhiteTex.needsUpdate = true;
+    rig.caseMetalMat.map = neutralWhiteTex;
+    rig.caseMetalMat.needsUpdate = true;
+    rig.bezelMetalMat.map = neutralWhiteTex;
+    rig.bezelMetalMat.needsUpdate = true;
+    rig.strapMainMat.bumpMap = rig.leatherBumpTex;
+
+    let cachedDial = getDialFinishById(livePropsRef.current.config.dialFinishId);
+    let cachedIsBracelet = getStrapById(livePropsRef.current.config.strapId).style === 'bracelet';
+    let cachedCalibre = getCalibreById(livePropsRef.current.config.calibreId);
+
     const applyAppearance = (
       cfg: WatchConfiguration,
       isLume: boolean,
@@ -550,14 +607,16 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       const metal = getCaseMetalById(cfg.caseMetalId);
       const dial = getDialFinishById(cfg.dialFinishId);
       const strap = getStrapById(cfg.strapId);
+      cachedCalibre = calibre;
+      cachedDial = dial;
+      cachedIsBracelet = strap.style === 'bracelet';
 
-      const nextCaseMap = metal.isForgedCarbon ? rig.forgedCarbonTex : null;
+      const nextCaseMap = metal.isForgedCarbon ? rig.forgedCarbonTex : neutralWhiteTex;
       rig.caseMetalMat.color.set(metal.hex);
       rig.caseMetalMat.metalness = metal.metalness;
       rig.caseMetalMat.roughness = metal.roughness;
       if (rig.caseMetalMat.map !== nextCaseMap) {
         rig.caseMetalMat.map = nextCaseMap;
-        rig.caseMetalMat.needsUpdate = true;
       }
 
       rig.bezelMetalMat.color.set(metal.bezelHex);
@@ -565,7 +624,6 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.bezelMetalMat.roughness = Math.max(0.12, metal.roughness - 0.03);
       if (rig.bezelMetalMat.map !== nextCaseMap) {
         rig.bezelMetalMat.map = nextCaseMap;
-        rig.bezelMetalMat.needsUpdate = true;
       }
 
       rig.plateMat.color.set(dial.plateHex);
@@ -592,7 +650,6 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.rattrapanteHandPivot.visible = calibre.hasSplitChronograph;
 
       const isBracelet = strap.style === 'bracelet';
-      const nextBump = strap.style === 'alligator' ? rig.leatherBumpTex : null;
       rig.strapMainMat.color.set(isBracelet ? metal.hex : strap.hex);
       rig.strapMainMat.metalness = isBracelet ? 0.92 : strap.style === 'rubber' ? 0.12 : 0.06;
       rig.strapMainMat.roughness = isBracelet
@@ -602,10 +659,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
           : strap.style === 'rubber'
             ? 0.58
             : 0.72;
-      if (rig.strapMainMat.bumpMap !== nextBump) {
-        rig.strapMainMat.bumpMap = nextBump;
-        rig.strapMainMat.needsUpdate = true;
-      }
+      rig.strapMainMat.bumpScale = strap.style === 'alligator' ? 0.03 : 0.0;
 
       rig.strapStitchMat.color.set(strap.stitchHex);
       rig.strapStitchesInstanced.visible = !isBracelet;
@@ -675,9 +729,62 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       telemetryGuard.setPaused(paused);
     };
 
+    let tourSimState: HorologyTourState = createInitialHorologyTourState({
+      active: livePropsRef.current.tourActive,
+      stopIndex: livePropsRef.current.tourStopIndex,
+    });
+    const tourSamplePos = { x: initialCam.pos[0], y: initialCam.pos[1], z: initialCam.pos[2] };
+    const tourSampleLook = { x: initialCam.look[0], y: initialCam.look[1], z: initialCam.look[2] };
+
+    const losExternalObstacles: THREE.Object3D[] = [benchAssembly.group];
+
+    const ensureMagnetAssembly = () => {
+      if (magnetAssembly !== null || magnetLoading || isDisposed) return;
+      magnetLoading = true;
+      void import('./magnetLab3D')
+        .then(({ createHorseshoeMagnetAssembly }) => {
+          magnetLoading = false;
+          if (isDisposed || magnetAssembly !== null) return;
+          magnetAssembly = createHorseshoeMagnetAssembly();
+          scene.add(magnetAssembly.group);
+          losExternalObstacles.push(magnetAssembly.group);
+          scheduleShadowRebake();
+        })
+        .catch(() => {
+          magnetLoading = false;
+        });
+    };
+
+    const syncTourState = (active: boolean, stopIndex: number) => {
+      if (!active) {
+        tourSimState = stopHorologyTour(tourSimState);
+        return;
+      }
+      if (!tourSimState.active) {
+        tourSimState = startHorologyTour(tourSimState, stopIndex);
+      } else if (tourSimState.stopIndex !== stopIndex) {
+        tourSimState = jumpToHorologyTourStop(tourSimState, stopIndex);
+      }
+      const snap = sampleHorologyTourCameraInto(
+        tourSimState,
+        tourSamplePos,
+        tourSampleLook,
+        reducedMotionRef.current,
+      );
+      camGoal.pos.set(tourSamplePos.x, tourSamplePos.y, tourSamplePos.z);
+      camGoal.look.set(tourSampleLook.x, tourSampleLook.y, tourSampleLook.z);
+      if (isSoftware && isMountedReady && snap.blendAlpha >= 0.99) {
+        camera.position.lerp(camGoal.pos, 0.72);
+        camCurrentLook.lerp(camGoal.look, 0.72);
+      }
+      losDirty = true;
+    };
+
     sceneUpdaterRef.current = {
       applyAppearance,
       setCameraGoal,
+      syncTourState,
+      ensureMagnetAssembly,
       setPausedState,
       scheduleShadowRebake,
     };
@@ -689,6 +796,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       livePropsRef.current.theme,
     );
     if (livePropsRef.current.magnetLabActive) {
+      ensureMagnetAssembly();
       setCameraGoal(livePropsRef.current.cameraPreset, true);
     }
 
@@ -699,7 +807,6 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     const losUp = new THREE.Vector3();
     const losTarget = new THREE.Vector3();
     const losDir = new THREE.Vector3();
-    const losExternalObstacles: THREE.Object3D[] = [benchAssembly.group, magnetAssembly.group];
     let cachedLos = { ratio: 1, clear: true };
 
     const evaluateHeroLineOfSight = (): { ratio: number; clear: boolean } => {
@@ -707,7 +814,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       losDirty = false;
       camera.updateMatrixWorld(false);
       benchAssembly.group.updateMatrixWorld(false);
-      if (magnetAssembly.group.visible) {
+      if (magnetAssembly && magnetAssembly.group.visible) {
         magnetAssembly.group.updateMatrixWorld(false);
       }
       losRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -876,9 +983,10 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       pointerNdc.x = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
       pointerNdc.y = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const targets = livePropsRef.current.magnetLabActive
-        ? [magnetAssembly.hitMesh, ...watchHitMeshes]
-        : watchHitMeshes;
+      const targets =
+        livePropsRef.current.magnetLabActive && magnetAssembly !== null
+          ? [magnetAssembly.hitMesh, ...watchHitMeshes]
+          : watchHitMeshes;
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0) return null;
       return (hits[0].object.userData.interactiveId as InteractiveTargetId | undefined) ?? null;
@@ -914,7 +1022,13 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       else if (hit === 'crown') dragMode = 'crown';
       else if (hit === 'pusher-top') dragMode = 'pusher-top';
       else if (hit === 'pusher-bottom') dragMode = 'pusher-bottom';
-      else dragMode = 'orbit';
+      else {
+        dragMode = 'orbit';
+        if (tourSimState.active) {
+          tourSimState = stopHorologyTour(tourSimState);
+          livePropsRef.current.onUserInterruptTour?.();
+        }
+      }
 
       updateCursor(hit, dragMode);
       renderer.domElement.setPointerCapture?.(e.pointerId);
@@ -1016,6 +1130,15 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       origSetCamGoal(preset, isMagnetLab);
     };
 
+    const origSyncTourState = syncTourState;
+    sceneUpdaterRef.current.syncTourState = (active, stopIndex) => {
+      if (active) {
+        orbitTargetYaw = 0;
+        orbitTargetPitch = 0;
+      }
+      origSyncTourState(active, stopIndex);
+    };
+
     // Dirty-guarded resize + smooth hardware adaptive DPR step-down
     let lastW = -1;
     let lastH = -1;
@@ -1054,7 +1177,6 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     // Lifecycle + Scroll-Burst GPU Yield + External Modal Pause + Non-Blocking fenceSync + 130ms SwiftShader Pacing
     let isVisible = true;
     let externalPaused = false;
-    let isDisposed = false;
     let rafId = 0;
     let paceTimerId = 0;
     let scrollingUntilMs = 0;
@@ -1071,6 +1193,8 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     let lastAnchorReportMs = 0;
     let renderedFramesCount = 0;
     const tourbWorldPos = new THREE.Vector3();
+    const layerZPositions = new Float32Array(7);
+    const guideRingZs = new Float32Array(4);
 
     const shouldRunStage = () =>
       !externalPaused && shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden });
@@ -1293,9 +1417,8 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.chronoMinutesPivot.rotation.z = angles.chronoMinutesRad;
       rig.powerReserveNeedlePivot.rotation.z = angles.powerReserveNeedleRad;
 
-      const activeDial = getDialFinishById(props.config.dialFinishId);
       rig.lumeShader.update({
-        lumeHex: activeDial.lumeHex,
+        lumeHex: cachedDial.lumeHex,
         lumeNight: props.lumeNight,
         timeSec: realOscTime,
       });
@@ -1308,15 +1431,41 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.pusherHaloMats['pusher-bottom'].opacity =
         hoveredTarget === 'pusher-bottom' || pulse.bottomPusherDepress > 0.05 ? 0.9 : haloPulse;
 
-      magnetAssembly.updateVisuals({
-        active: props.magnetLabActive,
-        distanceCm: props.magnetDistanceCm,
-        fluxGauss: props.magneticFluxGauss,
-        isMagnetized: props.isMagnetized,
-        timeSec: realOscTime,
-        dt,
-        hovered: hoveredTarget === 'magnet' || dragMode === 'magnet',
-      });
+      if (magnetAssembly !== null) {
+        magnetAssembly.updateVisuals({
+          active: props.magnetLabActive,
+          distanceCm: props.magnetDistanceCm,
+          fluxGauss: props.magneticFluxGauss,
+          isMagnetized: props.isMagnetized,
+          timeSec: realOscTime,
+          dt,
+          hovered: hoveredTarget === 'magnet' || dragMode === 'magnet',
+        });
+      }
+
+      let tourShowRearCaseback = false;
+      let tourHideActor = false;
+      if (tourSimState.active) {
+        const prevStopIdx = tourSimState.stopIndex;
+        if (!props.movementPaused) {
+          tourSimState = advanceHorologyTour(tourSimState, simDt);
+        }
+        if (tourSimState.stopIndex !== prevStopIdx) {
+          props.onTourStopChange?.(tourSimState.stopIndex);
+        }
+        const tourMeta = sampleHorologyTourCameraInto(
+          tourSimState,
+          tourSamplePos,
+          tourSampleLook,
+          reducedMotion,
+        );
+        camGoal.pos.set(tourSamplePos.x, tourSamplePos.y, tourSamplePos.z);
+        camGoal.look.set(tourSampleLook.x, tourSampleLook.y, tourSampleLook.z);
+        tourShowRearCaseback = tourMeta.showRearCaseback;
+        tourHideActor = tourMeta.hideActor;
+      }
+
+      const isCasebackView = props.cameraPreset === 'caseback' || tourShowRearCaseback;
 
       smoothExplode += (props.explodeProgress - smoothExplode) * frameDamping(18.0, dt);
       rig.layer6Sapphire.position.z = 2.85 * smoothExplode;
@@ -1330,32 +1479,28 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.guideRingMat.opacity =
         smoothExplode > 0.05 ? Math.min(0.32, smoothExplode * 0.36) : 0;
       rig.guideRingsInstanced.visible = rig.guideRingMat.opacity > 0.01;
-      const showRearBack = props.cameraPreset === 'caseback' || smoothExplode > 0.08;
+      const showRearBack = isCasebackView || smoothExplode > 0.08;
       rig.casebackRingMesh.visible = showRearBack;
       rig.rearCrystal.visible = showRearBack;
 
       if (rig.guideRingsInstanced.visible) {
-        const layerZPositions = [
-          rig.layer0Case.position.z - 0.08,
-          rig.layer1GearTrain.position.z,
-          rig.layer2Tourbillon.position.z,
-          rig.layer3SkeletonDial.position.z,
-          rig.layer4Hands.position.z + 0.08,
-          rig.layer5Bezel.position.z + 0.06,
-          rig.layer6Sapphire.position.z + 0.24,
-        ];
+        layerZPositions[0] = rig.layer0Case.position.z - 0.08;
+        layerZPositions[1] = rig.layer1GearTrain.position.z;
+        layerZPositions[2] = rig.layer2Tourbillon.position.z;
+        layerZPositions[3] = rig.layer3SkeletonDial.position.z;
+        layerZPositions[4] = rig.layer4Hands.position.z + 0.08;
+        layerZPositions[5] = rig.layer5Bezel.position.z + 0.06;
+        layerZPositions[6] = rig.layer6Sapphire.position.z + 0.24;
         const gz0 =
           props.focusedLayer && props.focusedLayer >= 1 && props.focusedLayer <= 7
             ? layerZPositions[props.focusedLayer - 1]
             : rig.layer6Sapphire.position.z + 0.32;
-        const gZs = [
-          gz0,
-          rig.layer4Hands.position.z + 0.16,
-          rig.layer1GearTrain.position.z - 0.04,
-          rig.layer0Case.position.z - 0.12,
-        ];
+        guideRingZs[0] = gz0;
+        guideRingZs[1] = rig.layer4Hands.position.z + 0.16;
+        guideRingZs[2] = rig.layer1GearTrain.position.z - 0.04;
+        guideRingZs[3] = rig.layer0Case.position.z - 0.12;
         for (let g = 0; g < 4; g += 1) {
-          rig.dummy.position.set(0, 0, gZs[g]);
+          rig.dummy.position.set(0, 0, guideRingZs[g]);
           rig.dummy.rotation.set(0, 0, 0);
           rig.dummy.scale.setScalar(1);
           rig.dummy.updateMatrix();
@@ -1375,21 +1520,18 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.watchRoot.rotation.x = orbitPitch;
       rig.watchRoot.position.y = 0.48 * smoothExplode;
 
-      const targetRetract =
-        props.cameraPreset === 'caseback'
-          ? 1.0
-          : Math.min(0.32, Math.max(0, (smoothExplode - 0.15) * 0.45));
+      const targetRetract = isCasebackView
+        ? 1.0
+        : Math.min(0.32, Math.max(0, (smoothExplode - 0.15) * 0.45));
       smoothRetractCradle += (targetRetract - smoothRetractCradle) * frameDamping(7.0, dt);
-      rig.strapPadsInstanced.visible =
-        props.cameraPreset !== 'caseback' && smoothExplode < 0.35;
+      rig.strapPadsInstanced.visible = !isCasebackView && smoothExplode < 0.35;
       rig.claspMesh.visible = rig.strapPadsInstanced.visible;
       if (!rig.strapPadsInstanced.visible) {
         rig.strapStitchesInstanced.visible = false;
         rig.braceletMidLinksInstanced.visible = false;
       } else {
-        const isBracelet = getStrapById(props.config.strapId).style === 'bracelet';
-        rig.strapStitchesInstanced.visible = !isBracelet;
-        rig.braceletMidLinksInstanced.visible = isBracelet;
+        rig.strapStitchesInstanced.visible = !cachedIsBracelet;
+        rig.braceletMidLinksInstanced.visible = cachedIsBracelet;
       }
 
       benchAssembly.update({
@@ -1406,7 +1548,6 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
         daylightSalon: props.daylightSalon,
       });
 
-      const activeCalibreForActor = getCalibreById(props.config.calibreId);
       livingWatchmaker.update({
         phaseId: props.atelierPhase,
         timeSec: realOscTime,
@@ -1414,10 +1555,10 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
         lumeNight: props.lumeNight,
         daylightSalon: props.daylightSalon,
         explodeProgress: smoothExplode,
-        hideForCaseback: props.cameraPreset === 'caseback',
+        hideForCaseback: props.cameraPreset === 'caseback' || tourHideActor,
         reducedMotion,
         movementPaused: props.movementPaused,
-        frequencyHz: activeCalibreForActor.frequencyHz,
+        frequencyHz: cachedCalibre.frequencyHz,
       });
 
       const tiltDeg = Math.round(Math.min(90, (Math.hypot(orbitYaw, orbitPitch) / 1.1) * 90));
@@ -1426,7 +1567,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
         props.onGravityTiltChange?.(tiltDeg);
       }
 
-      const camAlpha = frameDamping(16.0, dt);
+      const camAlpha = frameDamping(tourSimState.active ? 14.0 : 16.0, dt);
       const zScale = Math.max(0.68, Math.min(1.42, props.zoomScale ?? 1.0));
       camDesiredPos.copy(camGoal.pos).sub(camGoal.look).multiplyScalar(zScale).add(camGoal.look);
       camera.position.lerp(camDesiredPos, camAlpha);
@@ -1448,7 +1589,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
         if (recorded) {
           renderedFramesCount += 1;
           const snap = telemetryGuard.getSnapshot();
-          if (snap.totalFramesRecorded === 1 || snap.totalFramesRecorded % 12 === 0) {
+          if (snap.totalFramesRecorded <= 4 || snap.totalFramesRecorded % 8 === 0) {
             publishRuntimeTelemetry(false);
           }
         }
@@ -1555,7 +1696,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       livePropsRef.current.onCanvasReady?.(null);
       sceneUpdaterRef.current = null;
       livingWatchmaker.dispose();
-      magnetAssembly.dispose();
+      magnetAssembly?.dispose();
       benchAssembly.dispose();
       coveDome.dispose();
 
@@ -1575,6 +1716,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
       rig.sapphireShader.material.dispose();
       rig.lumeShader.material.dispose();
       casebackTexture?.dispose();
+      neutralWhiteTex.dispose();
       rig.genevaTex.dispose();
       rig.forgedCarbonTex.dispose();
       rig.leatherBumpTex.dispose();

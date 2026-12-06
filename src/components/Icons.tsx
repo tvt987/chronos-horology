@@ -219,3 +219,13 @@ export function FlybackIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
     </svg>
   );
 }
+
+export function CinemaTourIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <polygon points="10,8.5 16.5,12 10,15.5" fill="currentColor" stroke="none" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2" strokeLinecap="round" />
+    </svg>
+  );
+}

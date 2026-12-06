@@ -265,27 +265,44 @@ export function advanceAtelierDirector(
   };
 }
 
-export function interpolateWatchmakerPose(
+export function interpolateWatchmakerPoseInto(
+  out: WatchmakerActorPose,
   current: WatchmakerActorPose,
   target: WatchmakerActorPose,
   alpha: number,
 ): WatchmakerActorPose {
   const t = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 0;
-  const lerp = (a: number, b: number) => a + (b - a) * t;
-  return {
-    torsoLeanX: lerp(current.torsoLeanX, target.torsoLeanX),
-    torsoYawY: lerp(current.torsoYawY, target.torsoYawY),
-    headPitchX: lerp(current.headPitchX, target.headPitchX),
-    headYawY: lerp(current.headYawY, target.headYawY),
-    loupeFlipRad: lerp(current.loupeFlipRad, target.loupeFlipRad),
-    rightArmReach: lerp(current.rightArmReach, target.rightArmReach),
-    rightHandHoverBias: lerp(current.rightHandHoverBias, target.rightHandHoverBias),
-    leftArmConsole: lerp(current.leftArmConsole, target.leftArmConsole),
-    benchLampIntensity: lerp(current.benchLampIntensity, target.benchLampIntensity),
-    beatRingStrength: lerp(current.beatRingStrength, target.beatRingStrength),
-    gaussRingStrength: lerp(current.gaussRingStrength, target.gaussRingStrength),
-    sealHaloStrength: lerp(current.sealHaloStrength, target.sealHaloStrength),
-  };
+  out.torsoLeanX = current.torsoLeanX + (target.torsoLeanX - current.torsoLeanX) * t;
+  out.torsoYawY = current.torsoYawY + (target.torsoYawY - current.torsoYawY) * t;
+  out.headPitchX = current.headPitchX + (target.headPitchX - current.headPitchX) * t;
+  out.headYawY = current.headYawY + (target.headYawY - current.headYawY) * t;
+  out.loupeFlipRad = current.loupeFlipRad + (target.loupeFlipRad - current.loupeFlipRad) * t;
+  out.rightArmReach = current.rightArmReach + (target.rightArmReach - current.rightArmReach) * t;
+  out.rightHandHoverBias =
+    current.rightHandHoverBias + (target.rightHandHoverBias - current.rightHandHoverBias) * t;
+  out.leftArmConsole = current.leftArmConsole + (target.leftArmConsole - current.leftArmConsole) * t;
+  out.benchLampIntensity =
+    current.benchLampIntensity + (target.benchLampIntensity - current.benchLampIntensity) * t;
+  out.beatRingStrength =
+    current.beatRingStrength + (target.beatRingStrength - current.beatRingStrength) * t;
+  out.gaussRingStrength =
+    current.gaussRingStrength + (target.gaussRingStrength - current.gaussRingStrength) * t;
+  out.sealHaloStrength =
+    current.sealHaloStrength + (target.sealHaloStrength - current.sealHaloStrength) * t;
+  return out;
+}
+
+export function interpolateWatchmakerPose(
+  current: WatchmakerActorPose,
+  target: WatchmakerActorPose,
+  alpha: number,
+): WatchmakerActorPose {
+  return interpolateWatchmakerPoseInto(
+    { ...current },
+    current,
+    target,
+    alpha,
+  );
 }
 
 export function getAtelierPhaseLabel(phaseId: AtelierPhaseId, language: Language): string {
