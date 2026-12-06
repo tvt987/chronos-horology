@@ -14,6 +14,7 @@ import {
   getStrapById,
 } from '../data/horologyCatalog';
 import { computeMovementAngles } from '../engines/horologyEngine';
+import type { AtelierPhaseId } from '../engines/atelierActivityDirector';
 import type { BenchHairspringMaterial } from '../engines/watchmakerBenchEngine';
 import type {
   CameraPresetId,
@@ -24,6 +25,7 @@ import type {
 import { createCasebackTexture } from './casebackTexture';
 import { createGenevaWatchmakerBenchAssembly } from './genevaSalonBench3D';
 import { createGenevaSalonCoveDome } from './horologyShaders';
+import { createLivingWatchmakerAssembly } from './livingWatchmakerActor';
 import { createHorseshoeMagnetAssembly } from './magnetLab3D';
 import { buildTourbillonWatchRig, countGeometryTris } from './tourbillonSceneBuilder';
 import { buildWatchAtelierEnvironment } from './watchEnvironment';
@@ -88,6 +90,7 @@ interface TourbillonStage3DProps {
   magneticSpasmIntensity?: number;
   isMagnetized?: boolean;
   mainspringCoilTightness?: number;
+  atelierPhase?: AtelierPhaseId;
   movementPaused?: boolean;
   resetSignal?: number;
   zoomScale?: number;
@@ -219,6 +222,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
   magneticSpasmIntensity = 0,
   isMagnetized = false,
   mainspringCoilTightness = 0.85,
+  atelierPhase = 'loupe-inspect',
   movementPaused = false,
   resetSignal = 0,
   zoomScale = 1.0,
@@ -255,6 +259,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     magneticSpasmIntensity,
     isMagnetized,
     mainspringCoilTightness,
+    atelierPhase,
     movementPaused,
     zoomScale,
     onZoomScaleChange,
@@ -286,6 +291,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     magneticSpasmIntensity,
     isMagnetized,
     mainspringCoilTightness,
+    atelierPhase,
     movementPaused,
     zoomScale,
     onZoomScaleChange,
@@ -438,6 +444,9 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
 
     const magnetAssembly = createHorseshoeMagnetAssembly();
     scene.add(magnetAssembly.group);
+
+    const livingWatchmaker = createLivingWatchmakerAssembly(isSoftware);
+    scene.add(livingWatchmaker.group);
 
     const camera = new THREE.PerspectiveCamera(
       34,
@@ -1388,10 +1397,27 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
         orbitYaw: rig.watchRoot.rotation.y,
         orbitPitch: rig.watchRoot.rotation.x,
         timeSec: realOscTime,
-        fluxGauss: props.magneticFluxGauss,
+        fluxGauss:
+          props.atelierPhase === 'gauss-shield'
+            ? Math.max(props.magneticFluxGauss, 4800)
+            : props.magneticFluxGauss,
         isMagnetized: props.isMagnetized,
         lumeNight: props.lumeNight,
         daylightSalon: props.daylightSalon,
+      });
+
+      const activeCalibreForActor = getCalibreById(props.config.calibreId);
+      livingWatchmaker.update({
+        phaseId: props.atelierPhase,
+        timeSec: realOscTime,
+        dt,
+        lumeNight: props.lumeNight,
+        daylightSalon: props.daylightSalon,
+        explodeProgress: smoothExplode,
+        hideForCaseback: props.cameraPreset === 'caseback',
+        reducedMotion,
+        movementPaused: props.movementPaused,
+        frequencyHz: activeCalibreForActor.frequencyHz,
       });
 
       const tiltDeg = Math.round(Math.min(90, (Math.hypot(orbitYaw, orbitPitch) / 1.1) * 90));
@@ -1477,6 +1503,19 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
     };
     window.addEventListener('tvt:pause-bg-webgl', onExternalPause);
 
+    livingWatchmaker.update({
+      phaseId: livePropsRef.current.atelierPhase,
+      timeSec: 0,
+      dt: 0.05,
+      lumeNight: livePropsRef.current.lumeNight,
+      daylightSalon: livePropsRef.current.daylightSalon,
+      explodeProgress: livePropsRef.current.explodeProgress,
+      hideForCaseback: livePropsRef.current.cameraPreset === 'caseback',
+      reducedMotion: true,
+      movementPaused: livePropsRef.current.movementPaused,
+      frequencyHz: getCalibreById(livePropsRef.current.config.calibreId).frequencyHz,
+    });
+
     if (!isSoftware) {
       try {
         renderer.compile(scene, camera);
@@ -1515,6 +1554,7 @@ export const TourbillonStage3D = memo(function TourbillonStage3D({
 
       livePropsRef.current.onCanvasReady?.(null);
       sceneUpdaterRef.current = null;
+      livingWatchmaker.dispose();
       magnetAssembly.dispose();
       benchAssembly.dispose();
       coveDome.dispose();

@@ -246,10 +246,11 @@ export function createGenevaWatchmakerBenchAssembly(
 
   // --------------------------------------------------------------------------
   // 1. European Burled-Walnut Master Watchmaker Bench Top (`y = -2.84`)
+  //    Clean rear boundary at z = -3.05 so the seated Maître Horloger rests behind the bench.
   // --------------------------------------------------------------------------
   const benchRect = new THREE.Shape();
   const bw = 7.4;
-  const bd = 5.2;
+  const bd = 3.9;
   const br = 0.36;
   benchRect.moveTo(-bw + br, -bd);
   benchRect.lineTo(bw - br, -bd);
@@ -272,7 +273,7 @@ export function createGenevaWatchmakerBenchAssembly(
   benchSlabGeo.rotateX(Math.PI / 2);
   normalizePlanarBoxUVs(benchSlabGeo, 0.42);
 
-  benchSlabGeo.translate(0, -2.84, -0.45);
+  benchSlabGeo.translate(0, -2.84, 0.85);
   const frontLipGeo = new THREE.BoxGeometry(14.5, 0.11, 0.22);
   frontLipGeo.translate(0, -2.79, 4.55);
   const mergedWalnutGeo = mergeCompatibleGeometries([benchSlabGeo, frontLipGeo], 0.44);
@@ -288,7 +289,7 @@ export function createGenevaWatchmakerBenchAssembly(
   // --------------------------------------------------------------------------
   const matShape = new THREE.Shape();
   const mw = 4.65;
-  const md = 2.95;
+  const md = 2.54;
   const mr = 0.22;
   matShape.moveTo(-mw + mr, -md);
   matShape.lineTo(mw - mr, -md);
@@ -297,7 +298,7 @@ export function createGenevaWatchmakerBenchAssembly(
   matShape.quadraticCurveTo(mw, md, mw - mr, md);
   matShape.lineTo(-mw + mr, md);
   matShape.quadraticCurveTo(-mw, md, -mw, md - mr);
-  matShape.lineTo(-mw, -bd + mr + (bd - md));
+  matShape.lineTo(-mw, -md + mr);
   matShape.quadraticCurveTo(-mw, -md, -mw + mr, -md);
 
   const benchMatGeo = new THREE.ExtrudeGeometry(matShape, {
@@ -312,13 +313,18 @@ export function createGenevaWatchmakerBenchAssembly(
   normalizePlanarBoxUVs(benchMatGeo, 0.55);
 
   const benchMatMesh = new THREE.Mesh(benchMatGeo, calfskinMat);
-  benchMatMesh.position.set(0, -2.775, -0.62);
+  benchMatMesh.position.set(0, -2.775, -0.21);
   benchMatMesh.receiveShadow = true;
   group.add(benchMatMesh);
 
   const matTrimGeo = new THREE.BoxGeometry(9.05, 0.016, 0.045);
   matTrimGeo.translate(0, -2.762, 2.18);
-  const mergedBenchBrassGeo = mergeCompatibleGeometries([brassRuleGeo, matTrimGeo], 0.5);
+  const rearInlayGeo = new THREE.BoxGeometry(13.6, 0.016, 0.05);
+  rearInlayGeo.translate(0, -2.778, -2.92);
+  const mergedBenchBrassGeo = mergeCompatibleGeometries(
+    [brassRuleGeo, matTrimGeo, rearInlayGeo],
+    0.5,
+  );
   const frontTrim = new THREE.Mesh(mergedBenchBrassGeo, satinBrassMat);
   frontTrim.receiveShadow = true;
   group.add(frontTrim);

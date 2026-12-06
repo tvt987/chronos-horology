@@ -9,10 +9,23 @@ import {
   MoonIcon,
   PauseIcon,
   PlayIcon,
+  ResetIcon,
+  ShieldCheckIcon,
   SunIcon,
 } from '../components/Icons';
 import { getCalibreById } from '../data/horologyCatalog';
 import type { I18nCopy } from '../data/i18n';
+import {
+  ATELIER_PHASE_ORDER,
+  advanceAtelierDirector,
+  createInitialAtelierDirectorState,
+  getAtelierPhaseLabel,
+  getAtelierPhaseSpec,
+  selectAtelierPhase,
+  toggleAtelierAutoCycle,
+  type AtelierActivityDirectorState,
+  type AtelierPhaseId,
+} from '../engines/atelierActivityDirector';
 import { formatChronoTime } from '../engines/horologyEngine';
 import {
   computeBenchMainspringState,
@@ -124,6 +137,11 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
   const [hoverInfo, setHoverInfo] = useState<StageHoverInfo | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
   const [localExplode, setLocalExplode] = useState<number>(explodeProgress);
+  const [directorState, setDirectorState] = useState<AtelierActivityDirectorState>(() =>
+    createInitialAtelierDirectorState(),
+  );
+  const directorStateRef = useRef<AtelierActivityDirectorState>(directorState);
+  directorStateRef.current = directorState;
 
   useEffect(() => {
     setLocalExplode(explodeProgress);
@@ -132,6 +150,41 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
   useEffect(() => {
     setZoomScale(1.0);
   }, [cameraPreset, magnetLabActive, resetSignal]);
+
+  // Low-overhead Auto-Cycle scheduler (0 rAF setState; commits React update ONLY on phase switch)
+  useEffect(() => {
+    if (!directorState.autoCycle || movementPaused) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const cur = directorStateRef.current;
+      const next = advanceAtelierDirector(cur, 0.25);
+      directorStateRef.current = next;
+      if (next.activePhase !== cur.activePhase) {
+        startTransition(() => {
+          setDirectorState(next);
+        });
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [directorState.autoCycle, movementPaused]);
+
+  const activePhaseSpec = getAtelierPhaseSpec(directorState.activePhase);
+
+  const handleSelectAtelierPhase = useCallback((phaseId: AtelierPhaseId) => {
+    setDirectorState((prev) => {
+      const next = selectAtelierPhase(prev, phaseId);
+      directorStateRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handleToggleAutoCycle = useCallback(() => {
+    setDirectorState((prev) => {
+      const next = toggleAtelierAutoCycle(prev);
+      directorStateRef.current = next;
+      return next;
+    });
+  }, []);
 
   const registerPostRenderHook = useCallback((fn: (() => void) | null) => {
     postRenderHookRef.current = fn;
@@ -205,15 +258,16 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
     if (daylightSalon) {
       return language === 'vi' ? 'SALON ÁNH SÁNG NGÀY · GENÈVE' : 'DAYLIGHT SALON · GENÈVE';
     }
-    return `${copy.cameras[cameraPreset].toUpperCase()}${zoomScale !== 1 ? ` · ${Math.round((1 / zoomScale) * 100)}%` : ''}`;
+    const phaseLabel = getAtelierPhaseLabel(directorState.activePhase, language).toUpperCase();
+    return `${phaseLabel} · ${activePhaseSpec.rateDisplayText}${zoomScale !== 1 ? ` · ${Math.round((1 / zoomScale) * 100)}%` : ''}`;
   }, [
     magnetLabActive,
     benchTelemetry.fluxGauss,
     lumeNight,
     localExplode,
     daylightSalon,
-    copy.cameras,
-    cameraPreset,
+    directorState.activePhase,
+    activePhaseSpec.rateDisplayText,
     zoomScale,
     language,
   ]);
@@ -365,12 +419,19 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
     </div>
   );
 
+  const renderPhaseIcon = (phaseId: AtelierPhaseId) => {
+    if (phaseId === 'loupe-inspect') return <LoupeIcon className="h-3 w-3 shrink-0" />;
+    if (phaseId === 'regulate-beat') return <CrownWindIcon className="h-3 w-3 shrink-0" />;
+    if (phaseId === 'gauss-shield') return <MagnetIcon className="h-3 w-3 shrink-0" />;
+    return <ShieldCheckIcon className="h-3 w-3 shrink-0" />;
+  };
+
   return (
     <div className="flex flex-col gap-2">
       {/* Persistent Single-Canvas 3D Geneva Master-Watchmaker Salon Bench Stage */}
       <div
         ref={stageBoxRef}
-        className="relative h-[396px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/45 bg-[#081c15] sm:h-[560px] lg:h-[604px]"
+        className="relative h-[396px] w-full overflow-hidden rounded-[2px] border border-[#b58931]/45 bg-[#081c15] sm:h-[536px] lg:h-[568px]"
       >
         <TourbillonStage3D
           config={config}
@@ -393,6 +454,7 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
           magneticSpasmIntensity={benchTelemetry.spasmIntensity}
           isMagnetized={benchTelemetry.isMagnetized}
           mainspringCoilTightness={mainspringState.mainspringCoilTightness}
+          atelierPhase={directorState.activePhase}
           movementPaused={movementPaused}
           resetSignal={resetSignal}
           zoomScale={zoomScale}
@@ -654,6 +716,106 @@ export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
             {renderExplodedPlaque(false)}
           </div>
         )}
+      </div>
+
+      {/* WAVE 18 LIVING WORLD: GENEVA BENCH ACTIVITY BAR (Maître Horloger 4-Phase Director) */}
+      <div
+        data-testid="geneva-bench-activity-bar"
+        className="flex flex-col gap-1.5 rounded-[2px] border border-[#b58931]/55 bg-[#061811]/96 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+      >
+        {/* Left: Maître Horloger Live Status + Active Rate */}
+        <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-start">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="beat-dot h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: activePhaseSpec.accentHex }}
+              aria-hidden="true"
+            />
+            <span className="truncate font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#e8c97e]">
+              {language === 'vi' ? 'NGH\u1ec6 NH\u00c2N GEN\u00c8VE' : 'MA\u00ceTRE HORLOGER'}
+            </span>
+            <span
+              data-testid="atelier-phase-rate"
+              className="shrink-0 rounded-[1px] border border-[#b58931]/45 bg-[#0d2b20] px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#f7f3eb]"
+            >
+              {activePhaseSpec.rateDisplayText}
+            </span>
+          </div>
+
+          {/* Mobile Auto-Cycle toggle aligned neatly on header row */}
+          <button
+            type="button"
+            data-testid="atelier-autocycle-mobile-btn"
+            aria-pressed={directorState.autoCycle}
+            onClick={handleToggleAutoCycle}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-2 py-1 font-mono-tech text-[9px] font-semibold tracking-wider uppercase transition sm:hidden ${
+              directorState.autoCycle
+                ? 'border-[#34d399]/75 bg-[#0d3527] text-[#a7f3d0]'
+                : 'border-[#b58931]/40 bg-[#082017] text-[#c7bda9]'
+            }`}
+          >
+            <ResetIcon className="h-3 w-3 shrink-0" />
+            <span>{language === 'vi' ? 'T\u1ef1 \u0110\u1ed9ng' : 'Auto'}</span>
+          </button>
+        </div>
+
+        {/* Center: 4 Interactive Horological Choreography Phase Buttons */}
+        <div
+          role="group"
+          aria-label={language === 'vi' ? 'Chu tr\u00ecnh ch\u1ebf t\u00e1c Geneva' : 'Geneva Bench Activity Phases'}
+          className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-1 sm:items-center sm:justify-center sm:gap-1.5"
+        >
+          {ATELIER_PHASE_ORDER.map((phaseId) => {
+            const active = directorState.activePhase === phaseId;
+            const label = getAtelierPhaseLabel(phaseId, language);
+            const spec = getAtelierPhaseSpec(phaseId);
+            return (
+              <button
+                key={phaseId}
+                type="button"
+                data-testid={`atelier-phase-${phaseId}`}
+                aria-pressed={active}
+                title={language === 'vi' ? spec.summaryVi : spec.summaryEn}
+                onClick={() => handleSelectAtelierPhase(phaseId)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-[2px] border px-2 py-1.5 font-mono-tech text-[9.5px] tracking-wide whitespace-nowrap transition sm:px-2.5 sm:py-1 ${
+                  active
+                    ? 'border-[#f0cc7e] bg-[#b58931] font-bold text-[#061811] shadow-sm'
+                    : 'border-[#b58931]/35 bg-[#0b251b] font-medium text-[#e5ded0] hover:border-[#d8b263] hover:bg-[#12382a] hover:text-white'
+                }`}
+              >
+                {renderPhaseIcon(phaseId)}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Desktop Auto-Cycle Toggle */}
+        <button
+          type="button"
+          data-testid="atelier-autocycle-btn"
+          aria-pressed={directorState.autoCycle}
+          onClick={handleToggleAutoCycle}
+          title={
+            language === 'vi'
+              ? 'T\u1ef1 \u0111\u1ed9ng lu\u00e2n chuy\u1ec3n 4 c\u00f4ng \u0111o\u1ea1n ch\u1ebf t\u00e1c'
+              : 'Auto-cycle all 4 watchmaker bench choreography phases'
+          }
+          className={`hidden shrink-0 items-center gap-1.5 rounded-[2px] border px-2 py-1 font-mono-tech text-[9.5px] font-semibold tracking-wider uppercase whitespace-nowrap transition sm:inline-flex ${
+            directorState.autoCycle
+              ? 'border-[#34d399]/75 bg-[#0d3527] text-[#a7f3d0] hover:bg-[#134634]'
+              : 'border-[#b58931]/40 bg-[#082017] text-[#c7bda9] hover:border-[#d8b263] hover:text-[#f7f3eb]'
+          }`}
+        >
+          <ResetIcon className="h-3 w-3 shrink-0" />
+          <span>{language === 'vi' ? 'T\u1ef1 \u0110\u1ed9ng' : 'Auto'}</span>
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              directorState.autoCycle ? 'bg-[#34d399]' : 'bg-[#6f6559]'
+            }`}
+            aria-hidden="true"
+          />
+        </button>
       </div>
 
       {/* MOBILE INSTRUMENT DOCK (< 640px — keeps 3D watch 100% unobstructed at 390x844) */}
