@@ -39,6 +39,12 @@ export function WatchmakerLoupeOverlay({
   }));
   const [dragging, setDragging] = useState(false);
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const dragStageSizeRef = useRef<{ left: number; top: number; width: number; height: number }>({
+    left: 0,
+    top: 0,
+    width: 760,
+    height: 560,
+  });
   const posRef = useRef(pos);
   posRef.current = pos;
 
@@ -63,7 +69,7 @@ export function WatchmakerLoupeOverlay({
     const stageW = stageElement.clientWidth || 760;
     const stageH = stageElement.clientHeight || 560;
     const diameterCss = stageW < 640 ? 152 : 204;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     const pixelSize = Math.round(diameterCss * dpr);
 
     if (lensCanvas.width !== pixelSize || lensCanvas.height !== pixelSize) {
@@ -235,6 +241,12 @@ export function WatchmakerLoupeOverlay({
     e.stopPropagation();
     const stageRect = stageElement?.getBoundingClientRect();
     if (!stageRect) return;
+    dragStageSizeRef.current = {
+      left: stageRect.left,
+      top: stageRect.top,
+      width: stageRect.width,
+      height: stageRect.height,
+    };
     setDragging(true);
     dragOffsetRef.current = {
       dx: e.clientX - stageRect.left - pos.x,
@@ -246,14 +258,13 @@ export function WatchmakerLoupeOverlay({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
     e.stopPropagation();
-    const stageRect = stageElement?.getBoundingClientRect();
-    if (!stageRect) return;
+    const stageRect = dragStageSizeRef.current;
     const rawX = e.clientX - stageRect.left - dragOffsetRef.current.dx;
     const rawY = e.clientY - stageRect.top - dragOffsetRef.current.dy;
-    setPos({
-      x: Math.max(radius * 0.55, Math.min(stageRect.width - radius * 0.55, rawX)),
-      y: Math.max(radius * 0.55, Math.min(stageRect.height - radius * 0.65, rawY)),
-    });
+    const nextX = Math.round(Math.max(radius * 0.55, Math.min(stageRect.width - radius * 0.55, rawX)));
+    const nextY = Math.round(Math.max(radius * 0.55, Math.min(stageRect.height - radius * 0.65, rawY)));
+    if (nextX === posRef.current.x && nextY === posRef.current.y) return;
+    setPos({ x: nextX, y: nextY });
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {

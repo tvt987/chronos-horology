@@ -8,6 +8,13 @@ export default defineConfig({
   build: {
     sourcemap: false,
     chunkSizeWarningLimit: 750,
+    modulePreload: {
+      resolveDependencies(_filename, deps) {
+        return deps.filter(
+          (dep) => !dep.includes('workbench-') && !dep.includes('modals-qr'),
+        );
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -24,7 +31,12 @@ export default defineConfig({
 
           if (
             n.includes('/src/components/WorkbenchDeep') ||
-            n.includes('/src/components/WatchmakerTimegrapher') ||
+            n.includes('/src/components/WatchmakerTimegrapher')
+          ) {
+            return 'workbench-deep';
+          }
+
+          if (
             n.includes('/src/components/ChronometerLab') ||
             n.includes('/src/components/IsochronismTorqueLab') ||
             n.includes('/src/components/AuctionProvenancePanel') ||
@@ -32,7 +44,7 @@ export default defineConfig({
             n.includes('/src/engines/isochronismEngine') ||
             n.includes('/src/engines/auctionProvenanceEngine')
           ) {
-            return 'workbench-deep';
+            return 'workbench-labs';
           }
 
           if (

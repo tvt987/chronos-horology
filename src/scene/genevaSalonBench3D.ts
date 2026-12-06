@@ -9,49 +9,49 @@ import {
 /**
  * Procedural European Burled-Walnut Albedo + Subtle Grain Normal Map (Rule 2: normalScale <= 0.22).
  */
-function createGenevaWalnutTextures(): {
+function createGenevaWalnutTextures(isSoftware = false): {
   albedo: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
 } {
-  const size = 256;
+  const dim = isSoftware ? 128 : 192;
   const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
+  albedoCanvas.width = dim;
+  albedoCanvas.height = dim;
   const actx = albedoCanvas.getContext('2d');
 
   const normCanvas = document.createElement('canvas');
-  normCanvas.width = size;
-  normCanvas.height = size;
+  normCanvas.width = dim;
+  normCanvas.height = dim;
   const nctx = normCanvas.getContext('2d');
 
   if (actx && nctx) {
     actx.fillStyle = '#4a2e1d';
-    actx.fillRect(0, 0, size, size);
+    actx.fillRect(0, 0, dim, dim);
 
     nctx.fillStyle = 'rgb(128, 128, 255)';
-    nctx.fillRect(0, 0, size, size);
+    nctx.fillRect(0, 0, dim, dim);
 
-    for (let y = 0; y < size; y += 2) {
+    for (let y = 0; y < dim; y += 2) {
       const wave = Math.sin(y * 0.085) * 0.5 + Math.cos(y * 0.21) * 0.5;
       const r = Math.round(68 + wave * 18);
       const g = Math.round(42 + wave * 12);
       const b = Math.round(26 + wave * 8);
       actx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.55)`;
-      actx.fillRect(0, y, size, 2);
+      actx.fillRect(0, y, dim, 2);
 
       const ny = Math.round(128 + wave * 16);
       nctx.fillStyle = `rgb(128, ${ny}, 252)`;
-      nctx.fillRect(0, y, size, 2);
+      nctx.fillRect(0, y, dim, 2);
     }
 
     // Subtle cathedral grain arcs
     actx.strokeStyle = 'rgba(28, 16, 9, 0.28)';
     actx.lineWidth = 1.5;
-    for (let k = 0; k < 14; k += 1) {
-      const base = k * 20;
+    for (let k = 0; k < 10; k += 1) {
+      const base = (k * dim) / 10;
       actx.beginPath();
       actx.moveTo(0, base);
-      actx.bezierCurveTo(size * 0.33, base + 12, size * 0.66, base - 10, size, base + 4);
+      actx.bezierCurveTo(dim * 0.33, base + 9, dim * 0.66, base - 7, dim, base + 3);
       actx.stroke();
     }
   }
@@ -71,27 +71,27 @@ function createGenevaWalnutTextures(): {
 /**
  * Procedural Racing-Emerald Calfskin Pebble Albedo + Normal Map (Rule 2: normalScale <= 0.18).
  */
-function createRacingEmeraldCalfskinTextures(): {
+function createRacingEmeraldCalfskinTextures(isSoftware = false): {
   albedo: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
 } {
-  const size = 256;
+  const dim = isSoftware ? 128 : 192;
   const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
+  albedoCanvas.width = dim;
+  albedoCanvas.height = dim;
   const actx = albedoCanvas.getContext('2d');
 
   const normCanvas = document.createElement('canvas');
-  normCanvas.width = size;
-  normCanvas.height = size;
+  normCanvas.width = dim;
+  normCanvas.height = dim;
   const nctx = normCanvas.getContext('2d');
 
   if (actx && nctx) {
     actx.fillStyle = '#0f3628';
-    actx.fillRect(0, 0, size, size);
+    actx.fillRect(0, 0, dim, dim);
 
     nctx.fillStyle = 'rgb(128, 128, 255)';
-    nctx.fillRect(0, 0, size, size);
+    nctx.fillRect(0, 0, dim, dim);
 
     let seed = 9187;
     const rand = () => {
@@ -99,10 +99,11 @@ function createRacingEmeraldCalfskinTextures(): {
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 620; i += 1) {
-      const cx = rand() * size;
-      const cy = rand() * size;
-      const rad = 3.2 + rand() * 4.5;
+    const pebbleCount = isSoftware ? 160 : 280;
+    for (let i = 0; i < pebbleCount; i += 1) {
+      const cx = rand() * dim;
+      const cy = rand() * dim;
+      const rad = 2.6 + rand() * 3.6;
       const bright = rand() > 0.5 ? 'rgba(29, 88, 66, 0.24)' : 'rgba(7, 28, 20, 0.28)';
       actx.fillStyle = bright;
       actx.beginPath();
@@ -185,12 +186,14 @@ export interface GenevaWatchmakerBenchAssembly {
  *  - Machined brass loupe rest + 10x apochromatic brass loupe on the right bench wing
  *  - Calibrated Gauss reference sensor dock on the left bench wing (uses `MagneticFieldFluxGLSL`)
  */
-export function createGenevaWatchmakerBenchAssembly(): GenevaWatchmakerBenchAssembly {
+export function createGenevaWatchmakerBenchAssembly(
+  isSoftware = false,
+): GenevaWatchmakerBenchAssembly {
   const group = new THREE.Group();
   group.name = 'GenevaMasterWatchmakerBench';
 
-  const walnutTex = createGenevaWalnutTextures();
-  const calfskinTex = createRacingEmeraldCalfskinTextures();
+  const walnutTex = createGenevaWalnutTextures(isSoftware);
+  const calfskinTex = createRacingEmeraldCalfskinTextures(isSoftware);
 
   const walnutMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,

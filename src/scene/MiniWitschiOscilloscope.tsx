@@ -60,7 +60,7 @@ export function MiniWitschiOscilloscope({
       scopeTimeSec += dt * (reducedMotion ? 0.35 : 1.0);
       const cssW = canvas.clientWidth || 236;
       const cssH = canvas.clientHeight || 68;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const w = Math.round(cssW * dpr);
       const h = Math.round(cssH * dpr);
       if (canvas.width !== w || canvas.height !== h) {

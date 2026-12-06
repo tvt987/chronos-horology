@@ -1,4 +1,15 @@
-import { Suspense, lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  memo,
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   CrestIcon,
   DocumentIcon,
@@ -59,9 +70,99 @@ import { resolveStudioShortcutAction } from './utils/studioMotion';
 
 // Code-split persistent 3D Master Watchmaker Stage + ONE consolidated below-fold WorkbenchDeep chunk + on-demand modals
 import { WatchmakerStageWorkbench } from './scene/WatchmakerStageWorkbench';
+import type { WorkbenchLabTabId } from './components/WorkbenchDeep';
 const WorkbenchDeep = lazy(() => import('./components/WorkbenchDeep'));
 const CertificateModal = lazy(() => import('./components/CertificateModal'));
 const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
+
+interface EngravingPlateControlProps {
+  engraving: string;
+  serialNumber: string;
+  label: string;
+  inspectLabel: string;
+  placeholder: string;
+  serialLabel: string;
+  regenerateLabel: string;
+  onInspectCaseback: () => void;
+  onCommitEngraving: (sanitized: string) => void;
+  onImmediateEngravingChange: (sanitized: string) => void;
+  onRegenerateSerial: () => void;
+}
+
+const EngravingPlateControl = memo(function EngravingPlateControl({
+  engraving,
+  serialNumber,
+  label,
+  inspectLabel,
+  placeholder,
+  serialLabel,
+  regenerateLabel,
+  onInspectCaseback,
+  onCommitEngraving,
+  onImmediateEngravingChange,
+  onRegenerateSerial,
+}: EngravingPlateControlProps) {
+  const [draft, setDraft] = useState(engraving);
+  const deferredDraft = useDeferredValue(draft);
+
+  useEffect(() => {
+    setDraft(engraving);
+  }, [engraving]);
+
+  useEffect(() => {
+    if (deferredDraft !== engraving) {
+      startTransition(() => {
+        onCommitEngraving(deferredDraft);
+      });
+    }
+  }, [deferredDraft, engraving, onCommitEngraving]);
+
+  return (
+    <div className="rounded-[2px] border border-[var(--border)] bg-[var(--bg-subtle)] p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <label
+          htmlFor="engraving-input"
+          className="font-mono-tech text-[9px] font-semibold tracking-[0.14em] uppercase text-[var(--muted)]"
+        >
+          {label}
+        </label>
+        <button
+          type="button"
+          onClick={onInspectCaseback}
+          className="font-mono-tech text-[9.5px] font-semibold text-[var(--gold-text)] hover:underline"
+        >
+          {inspectLabel} &rarr;
+        </button>
+      </div>
+      <input
+        id="engraving-input"
+        data-testid="engraving-input"
+        type="text"
+        maxLength={ENGRAVING_MAX_LEN}
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => {
+          const clean = sanitizeEngraving(e.target.value);
+          setDraft(clean);
+          onImmediateEngravingChange(clean);
+        }}
+        className="mt-1 w-full rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 font-mono-tech text-xs font-semibold tracking-wider text-[var(--ink)] uppercase outline-none focus:border-[var(--gold)]"
+      />
+      <div className="mt-1.5 flex items-center justify-between gap-2 font-mono-tech text-[9.5px] text-[var(--muted)]">
+        <span>
+          {serialLabel}: <strong className="text-[var(--ink)]">{serialNumber}</strong>
+        </span>
+        <button
+          type="button"
+          onClick={onRegenerateSerial}
+          className="font-semibold text-[var(--gold-text)] hover:underline"
+        >
+          {regenerateLabel}
+        </button>
+      </div>
+    </div>
+  );
+});
 
 const CAMERA_ORDER: CameraPresetId[] = [
   'hero',
@@ -113,6 +214,9 @@ export function App() {
   const [resetCameraSeq, setResetCameraSeq] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [deepWorkbenchMounted, setDeepWorkbenchMounted] = useState(false);
+  const [activeLabTab, setActiveLabTab] = useState<WorkbenchLabTabId>('timegrapher');
+  const latestEngravingRef = useRef<string>(DEFAULT_WATCH_CONFIG.engraving);
+  latestEngravingRef.current = config.engraving;
 
   const copy = I18N[language];
   const activeCalibre = getCalibreById(config.calibreId);
@@ -188,41 +292,80 @@ export function App() {
     };
   }, [chronoRunning]);
 
-  // Wave 14 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-scroll settle mount via startTransition
+  useEffect(() => {
+    const anyModalOpen = certModalOpen || checkoutModalOpen;
+    window.dispatchEvent(
+      new CustomEvent('tvt:pause-bg-webgl', { detail: { paused: anyModalOpen } }),
+    );
+  }, [certModalOpen, checkoutModalOpen]);
+
+  // Wave 15 Anti-Lag: idle prefetch AFTER T=0 paint + 280ms post-wheel/scroll settle mount via startTransition
   useEffect(() => {
     if (deepWorkbenchMounted) return;
     let settleTimer = 0;
+    let shouldMountAfterSettle = false;
     const prefetchTimer = window.setTimeout(() => {
       const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
       const run = () => { void import('./components/WorkbenchDeep').catch(() => {}); };
       if (ric) ric(run, { timeout: 2400 });
       else run();
     }, 1800);
-    const scheduleMount = () => {
+    const bumpSettleTimer = () => {
+      if (!shouldMountAfterSettle) return;
       if (settleTimer) window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
         startTransition(() => setDeepWorkbenchMounted(true));
       }, 280);
     };
     const onScroll = () => {
-      if (window.scrollY > 24) scheduleMount();
+      if (window.scrollY > 24) {
+        shouldMountAfterSettle = true;
+      }
+      bumpSettleTimer();
+    };
+    const onWheel = () => {
+      if (window.scrollY > 8) {
+        shouldMountAfterSettle = true;
+      }
+      bumpSettleTimer();
     };
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
     return () => {
       window.clearTimeout(prefetchTimer);
       if (settleTimer) window.clearTimeout(settleTimer);
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onWheel);
     };
   }, [deepWorkbenchMounted]);
 
   const scrollToSection = useCallback((sectionId: string) => {
     if (sectionId !== 'atelier-stage') {
-      setDeepWorkbenchMounted(true);
+      const tabMap: Record<string, WorkbenchLabTabId> = {
+        'timegrapher-bench': 'timegrapher',
+        'chronometer-lab': 'chronometer',
+        'isochronism-lab': 'isochronism',
+        'auction-provenance': 'provenance',
+        specifications: 'specifications',
+        'collector-vault': 'specifications',
+      };
+      const nextTab = tabMap[sectionId];
+      if (nextTab) {
+        startTransition(() => {
+          setActiveLabTab(nextTab);
+          setDeepWorkbenchMounted(true);
+        });
+      } else {
+        startTransition(() => setDeepWorkbenchMounted(true));
+      }
     }
     window.setTimeout(() => {
-      const el = document.getElementById(sectionId);
+      const el =
+        document.getElementById(sectionId) ??
+        (sectionId !== 'atelier-stage' ? document.getElementById('workbench-deep-anchor') : null);
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
       }
     }, 60);
   }, []);
@@ -376,11 +519,39 @@ export function App() {
     });
   };
 
-  const handleWindCrown = () => {
+  const handleCommitEngraving = useCallback((sanitized: string) => {
+    setConfig((prev) => (prev.engraving === sanitized ? prev : { ...prev, engraving: sanitized }));
+  }, []);
+
+  const handleImmediateEngravingChange = useCallback((sanitized: string) => {
+    latestEngravingRef.current = sanitized;
+  }, []);
+
+  const handleInspectCaseback = useCallback(() => {
+    handleSelectCamera('caseback');
+  }, [handleSelectCamera]);
+
+  const handleRegenerateSerial = useCallback(() => {
+    setConfig((prev) => ({
+      ...prev,
+      serialNumber: generateSerialNumber(),
+    }));
+  }, []);
+
+  const handleSelectCalibre = useCallback((id: WatchConfiguration['calibreId']) => {
+    setConfig((prev) => ({ ...prev, calibreId: id }));
+  }, []);
+
+  const handleLoadVaultBuild = useCallback((loaded: WatchConfiguration) => {
+    latestEngravingRef.current = loaded.engraving;
+    setConfig(loaded);
+  }, []);
+
+  const handleWindCrown = useCallback(() => {
     setPowerReserveHours((prev) => windMainspring(config.calibreId, prev, 12));
     setWindPulseCount((c) => c + 1);
     escapementSynth.playCrownClick();
-  };
+  }, [config.calibreId]);
 
   const handleCrownWindTurns = useCallback(
     (turns = 1) => {
@@ -448,7 +619,11 @@ export function App() {
   }, []);
 
   const handleSaveToVault = () => {
-    const entry = createVaultBuild(config, coscReport);
+    const effectiveConfig =
+      latestEngravingRef.current !== config.engraving
+        ? { ...config, engraving: latestEngravingRef.current }
+        : config;
+    const entry = createVaultBuild(effectiveConfig, coscReport);
     setVault((prev) => {
       const next = [entry, ...prev].slice(0, 20);
       persistCollectorVault(next);
@@ -458,23 +633,31 @@ export function App() {
     window.setTimeout(() => setVaultSavedToast(false), 2200);
   };
 
-  const handleDeleteVaultBuild = (id: string) => {
+  const handleDeleteVaultBuild = useCallback((id: string) => {
     setVault((prev) => {
       const next = prev.filter((item) => item.id !== id);
       persistCollectorVault(next);
       return next;
     });
-  };
+  }, []);
 
-  const handleExportJson = () => {
-    const content = serializeDossierJsonBom(config, coscReport);
-    downloadTextFile(`${config.serialNumber}_dossier.json`, content, 'application/json');
-  };
+  const handleExportJson = useCallback(() => {
+    const effectiveConfig =
+      latestEngravingRef.current !== config.engraving
+        ? { ...config, engraving: latestEngravingRef.current }
+        : config;
+    const content = serializeDossierJsonBom(effectiveConfig, coscReport);
+    downloadTextFile(`${effectiveConfig.serialNumber}_dossier.json`, content, 'application/json');
+  }, [config, coscReport]);
 
-  const handleExportCsv = () => {
-    const content = serializeDossierCsvBom(config, coscReport);
-    downloadTextFile(`${config.serialNumber}_cosc_audit.csv`, content, 'text/csv');
-  };
+  const handleExportCsv = useCallback(() => {
+    const effectiveConfig =
+      latestEngravingRef.current !== config.engraving
+        ? { ...config, engraving: latestEngravingRef.current }
+        : config;
+    const content = serializeDossierCsvBom(effectiveConfig, coscReport);
+    downloadTextFile(`${effectiveConfig.serialNumber}_cosc_audit.csv`, content, 'text/csv');
+  }, [config, coscReport]);
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
@@ -1042,56 +1225,19 @@ export function App() {
                     </div>
 
                     {/* 5. Live 3D Caseback Laser Engraving Plate */}
-                    <div className="rounded-[2px] border border-[var(--border)] bg-[var(--bg-subtle)] p-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="engraving-input"
-                          className="font-mono-tech text-[9px] font-semibold tracking-[0.14em] uppercase text-[var(--muted)]"
-                        >
-                          {copy.configEngraving}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCamera('caseback')}
-                          className="font-mono-tech text-[9.5px] font-semibold text-[var(--gold-text)] hover:underline"
-                        >
-                          {copy.engravingInspect} &rarr;
-                        </button>
-                      </div>
-                      <input
-                        id="engraving-input"
-                        data-testid="engraving-input"
-                        type="text"
-                        maxLength={ENGRAVING_MAX_LEN}
-                        value={config.engraving}
-                        placeholder={copy.engravingPlaceholder}
-                        onChange={(e) =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            engraving: sanitizeEngraving(e.target.value),
-                          }))
-                        }
-                        className="mt-1 w-full rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 font-mono-tech text-xs font-semibold tracking-wider text-[var(--ink)] uppercase outline-none focus:border-[var(--gold)]"
-                      />
-                      <div className="mt-1.5 flex items-center justify-between gap-2 font-mono-tech text-[9.5px] text-[var(--muted)]">
-                        <span>
-                          {copy.serialLabel}:{' '}
-                          <strong className="text-[var(--ink)]">{config.serialNumber}</strong>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfig((prev) => ({
-                              ...prev,
-                              serialNumber: generateSerialNumber(),
-                            }))
-                          }
-                          className="font-semibold text-[var(--gold-text)] hover:underline"
-                        >
-                          {copy.regenerateSerial}
-                        </button>
-                      </div>
-                    </div>
+                    <EngravingPlateControl
+                      engraving={config.engraving}
+                      serialNumber={config.serialNumber}
+                      label={copy.configEngraving}
+                      inspectLabel={copy.engravingInspect}
+                      placeholder={copy.engravingPlaceholder}
+                      serialLabel={copy.serialLabel}
+                      regenerateLabel={copy.regenerateSerial}
+                      onInspectCaseback={handleInspectCaseback}
+                      onCommitEngraving={handleCommitEngraving}
+                      onImmediateEngravingChange={handleImmediateEngravingChange}
+                      onRegenerateSerial={handleRegenerateSerial}
+                    />
                   </div>
                 </div>
 
@@ -1139,45 +1285,47 @@ export function App() {
         </section>
 
         {/* CONSOLIDATED BELOW-FOLD WORKBENCH DEEP LABS (STRICTLY DEFERRED POST-T=0 CHUNK) */}
-        <div className="min-h-[960px]">
+        <div className="min-h-[1040px]">
           {deepWorkbenchMounted ? (
             <Suspense
               fallback={
                 <section
                   id="timegrapher-bench"
-                  className="min-h-[1020px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
+                  className="min-h-[1040px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center font-mono-tech text-xs text-[var(--muted)]"
                 >
                   CALIBRATING GENEVA HOROLOGY LABS...
                 </section>
               }
             >
-            <WorkbenchDeep
-              calibreId={config.calibreId}
-              activeCaseMetalId={config.caseMetalId}
-              serialNumber={config.serialNumber}
-              powerReserveHours={powerReserveHours}
-              onChangePowerReserve={setPowerReserveHours}
-              onWindCrown={handleWindCrown}
-              temperatureC={temperatureC}
-              onChangeTemperature={setTemperatureC}
-              coscReport={coscReport}
-              laps={laps}
-              onBeatErrorChange={handleTimegrapherBeatError}
-              onSelectCalibre={(id) => setConfig((prev) => ({ ...prev, calibreId: id }))}
-              vault={vault}
-              onLoadVaultBuild={(loaded) => setConfig(loaded)}
-              onDeleteVaultBuild={handleDeleteVaultBuild}
-              onExportCurrentJson={handleExportJson}
-              onExportCurrentCsv={handleExportCsv}
-              currency={currency}
-              language={language}
-              copy={copy}
-            />
+              <WorkbenchDeep
+                activeTab={activeLabTab}
+                onSelectTab={setActiveLabTab}
+                calibreId={config.calibreId}
+                activeCaseMetalId={config.caseMetalId}
+                serialNumber={config.serialNumber}
+                powerReserveHours={powerReserveHours}
+                onChangePowerReserve={setPowerReserveHours}
+                onWindCrown={handleWindCrown}
+                temperatureC={temperatureC}
+                onChangeTemperature={setTemperatureC}
+                coscReport={coscReport}
+                laps={laps}
+                onBeatErrorChange={handleTimegrapherBeatError}
+                onSelectCalibre={handleSelectCalibre}
+                vault={vault}
+                onLoadVaultBuild={handleLoadVaultBuild}
+                onDeleteVaultBuild={handleDeleteVaultBuild}
+                onExportCurrentJson={handleExportJson}
+                onExportCurrentCsv={handleExportCsv}
+                currency={currency}
+                language={language}
+                copy={copy}
+              />
             </Suspense>
           ) : (
             <section
               id="timegrapher-bench"
-              className="min-h-[960px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center"
+              className="min-h-[1020px] border-t border-[var(--border)] bg-[var(--bg)] py-16 text-center"
             >
               <div className="mx-auto max-w-2xl px-4">
                 <p className="font-mono-tech text-[10px] font-semibold tracking-[0.22em] uppercase text-[var(--gold-text)]">
@@ -1188,7 +1336,7 @@ export function App() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setDeepWorkbenchMounted(true)}
+                  onClick={() => startTransition(() => setDeepWorkbenchMounted(true))}
                   className="mt-4 inline-flex items-center rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-4 py-2 font-mono-tech text-[10.5px] font-semibold tracking-[0.16em] uppercase text-[#f7f3eb] transition hover:bg-[#143d2e]"
                 >
                   {language === 'vi' ? 'M\u1edf T\u1ed5 H\u1ee3p Ki\u1ec3m \u0110\u1ecbnh COSC & Witschi' : 'Mount COSC & Witschi Suites'}
@@ -1285,7 +1433,11 @@ export function App() {
           <CertificateModal
             open={certModalOpen}
             onClose={() => setCertModalOpen(false)}
-            config={config}
+            config={
+              latestEngravingRef.current !== config.engraving
+                ? { ...config, engraving: latestEngravingRef.current }
+                : config
+            }
             coscReport={coscReport}
             currency={currency}
             language={language}
@@ -1302,7 +1454,11 @@ export function App() {
           <CheckoutModal
             open={checkoutModalOpen}
             onClose={() => setCheckoutModalOpen(false)}
-            config={config}
+            config={
+              latestEngravingRef.current !== config.engraving
+                ? { ...config, engraving: latestEngravingRef.current }
+                : config
+            }
             currency={currency}
             copy={copy}
           />

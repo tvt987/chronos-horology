@@ -82,7 +82,7 @@ export function WatchmakerTimegrapher({
 
     const drawFrame = (nowMs: number) => {
       const r = readingRef.current;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
       if (width <= 0 || height <= 0) return;
@@ -312,17 +312,23 @@ export function WatchmakerTimegrapher({
       ctx.fillText('0.0 s/d REF', padL + 6, yZero - 6);
     };
 
+    let scrollingUntilMs = 0;
+    const onScrollYield = () => {
+      scrollingUntilMs = performance.now() + 220;
+    };
+    window.addEventListener('wheel', onScrollYield, { passive: true });
+    window.addEventListener('scroll', onScrollYield, { passive: true });
+
     const resizeCanvas = () => {
       const cssW = Math.max(240, Math.floor(canvas.clientWidth || container.clientWidth || 620));
       const cssH = Math.max(220, Math.floor(canvas.clientHeight || (cssW < 420 ? 270 : 320)));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const targetW = Math.floor(cssW * dpr);
       const targetH = Math.floor(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      drawFrame(performance.now());
     };
 
     resizeCanvas();
@@ -344,6 +350,11 @@ export function WatchmakerTimegrapher({
       if (isDisposed || !shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
         return;
       }
+      if (nowMs < scrollingUntilMs) {
+        lastMs = nowMs;
+        rafId = window.requestAnimationFrame(loop);
+        return;
+      }
       const dt = clampFrameDelta(nowMs, lastMs, 0.05);
       lastMs = nowMs;
       scopeClockMs += dt * 1000 * (reducedMotion ? 0.35 : 1.0);
@@ -358,7 +369,6 @@ export function WatchmakerTimegrapher({
       if (shouldRunRafLoop({ isVisible, isDocumentHidden: document.hidden })) {
         if (rafId === 0) {
           lastMs = performance.now();
-          drawFrame(scopeClockMs);
           rafId = window.requestAnimationFrame(loop);
         }
       } else if (rafId !== 0) {
@@ -390,6 +400,8 @@ export function WatchmakerTimegrapher({
       if (rafId !== 0) {
         window.cancelAnimationFrame(rafId);
       }
+      window.removeEventListener('wheel', onScrollYield);
+      window.removeEventListener('scroll', onScrollYield);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       ro?.disconnect();
       io?.disconnect();

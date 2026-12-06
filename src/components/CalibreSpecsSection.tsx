@@ -167,7 +167,7 @@ export function CalibreSpecsSection({
                       type="button"
                       onClick={() => {
                         onSelectCalibre(cal.id);
-                        document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'smooth' });
+                        document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'auto' });
                       }}
                       className={`rounded-[2px] border px-3.5 py-2 font-mono-tech text-[11px] font-semibold tracking-wider transition ${
                         isSelected
@@ -296,7 +296,7 @@ export function CalibreSpecsSection({
                           type="button"
                           onClick={() => {
                             onLoadVaultBuild(item.config);
-                            document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'smooth' });
+                            document.getElementById('atelier-stage')?.scrollIntoView({ behavior: 'auto' });
                           }}
                           className="rounded-[2px] border border-[#b58931] bg-[#0d2b20] px-2.5 py-1.5 font-mono-tech text-[10.5px] font-semibold text-[#f7f3eb] transition hover:bg-[#143d2e]"
                         >

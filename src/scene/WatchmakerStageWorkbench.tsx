@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CrownWindIcon,
   FlagIcon,
@@ -68,7 +68,7 @@ interface WatchmakerStageWorkbenchProps {
   onChronoSplitLap: () => void;
 }
 
-export function WatchmakerStageWorkbench({
+export const WatchmakerStageWorkbench = memo(function WatchmakerStageWorkbench({
   config,
   cameraPreset,
   explodeProgress,
@@ -123,6 +123,11 @@ export function WatchmakerStageWorkbench({
   const [gravityTiltDeg, setGravityTiltDeg] = useState(0);
   const [hoverInfo, setHoverInfo] = useState<StageHoverInfo | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
+  const [localExplode, setLocalExplode] = useState<number>(explodeProgress);
+
+  useEffect(() => {
+    setLocalExplode(explodeProgress);
+  }, [explodeProgress]);
 
   useEffect(() => {
     setZoomScale(1.0);
@@ -192,10 +197,10 @@ export function WatchmakerStageWorkbench({
     if (lumeNight) {
       return language === 'vi' ? 'DẠ QUANG BGW9 · ĐÀI QUAN SÁT' : 'LUME NIGHT · BGW9 OBSERVATORY';
     }
-    if (explodeProgress >= 0.08) {
+    if (localExplode >= 0.08) {
       return language === 'vi'
-        ? `TÁCH 7 LỚP MÁY · ${Math.round(explodeProgress * 100)}%`
-        : `7-LAYER EXPLODED · ${Math.round(explodeProgress * 100)}%`;
+        ? `TÁCH 7 LỚP MÁY · ${Math.round(localExplode * 100)}%`
+        : `7-LAYER EXPLODED · ${Math.round(localExplode * 100)}%`;
     }
     if (daylightSalon) {
       return language === 'vi' ? 'SALON ÁNH SÁNG NGÀY · GENÈVE' : 'DAYLIGHT SALON · GENÈVE';
@@ -205,7 +210,7 @@ export function WatchmakerStageWorkbench({
     magnetLabActive,
     benchTelemetry.fluxGauss,
     lumeNight,
-    explodeProgress,
+    localExplode,
     daylightSalon,
     copy.cameras,
     cameraPreset,
@@ -336,7 +341,7 @@ export function WatchmakerStageWorkbench({
             {copy.explodedLabel}
           </span>
           <span data-testid="explode-pct" className="font-bold text-[#e8c97e]">
-            {Math.round(explodeProgress * 100)}%
+            {Math.round(localExplode * 100)}%
           </span>
         </div>
         <input
@@ -346,8 +351,14 @@ export function WatchmakerStageWorkbench({
           min={0}
           max={1}
           step={0.01}
-          value={explodeProgress}
-          onChange={(e) => onExplodeChange(Number(e.target.value))}
+          value={localExplode}
+          onChange={(e) => {
+            const nextVal = Number(e.target.value);
+            setLocalExplode(nextVal);
+            startTransition(() => {
+              onExplodeChange(nextVal);
+            });
+          }}
           className="horology-slider-vitrine mt-1"
         />
       </div>
@@ -364,7 +375,7 @@ export function WatchmakerStageWorkbench({
         <TourbillonStage3D
           config={config}
           cameraPreset={cameraPreset}
-          explodeProgress={explodeProgress}
+          explodeProgress={localExplode}
           lumeNight={lumeNight}
           daylightSalon={daylightSalon}
           timeWarp={timeWarp}
@@ -374,7 +385,7 @@ export function WatchmakerStageWorkbench({
           pusherTopPulseCount={pusherTopPulseCount}
           pusherBottomPulseCount={pusherBottomPulseCount}
           theme={theme}
-          focusedLayer={explodeProgress > 0.05 ? selectedAnatomyLayer : null}
+          focusedLayer={localExplode > 0.05 ? selectedAnatomyLayer : null}
           magnetLabActive={magnetLabActive}
           magnetDistanceCm={magnetDistanceCm}
           hairspringMaterial={hairspringMaterial}
@@ -725,6 +736,6 @@ export function WatchmakerStageWorkbench({
       )}
     </div>
   );
-}
+});
 
 export default WatchmakerStageWorkbench;
